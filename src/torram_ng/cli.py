@@ -267,7 +267,7 @@ def guess_file(file_info, file_idx, files, pieces, piece_length, files_sizes_arr
                     if not hash:
                         break
                     idx, file_offset = get_chunk(files_sizes_array, offset * piece_length)
-                    if not file_info.start_offset:
+                    if idx == file_idx and file_info.start_offset is None:
                         file_info.start_offset = file_offset
 
                     if idx == file_idx:
