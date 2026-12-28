@@ -11,21 +11,21 @@ you are missing from one may be present in the other. Combined, they can add up 
 file.
 
 > **Status: early.** This is a modernization of the unmaintained
-> [`vbuell/torram`](https://github.com/vbuell/torram). This release makes the project
-> installable, tested and continuously integrated; **the recovery engine itself is still the
-> original 0.9.0 code and has known correctness defects.** Read
+> [`vbuell/torram`](https://github.com/vbuell/torram). The project is
+> installable, tested and continuously integrated, but **the recovery engine is still largely
+> the original 0.9.0 code and has known correctness defects.** Read
 > [Known limitations](#known-limitations) before trusting it with anything you care about.
 
 ## Install
 
 ```sh
-uv tool install git+https://github.com/kanya-approve/torram-ng
+uv tool install torram-ng
 ```
 
 Or run it once without installing:
 
 ```sh
-uvx --from git+https://github.com/kanya-approve/torram-ng torram-ng --help
+uvx torram-ng --help
 ```
 
 Both `torram-ng` and `torram` are installed as commands. Python 3.8 or newer.
@@ -79,9 +79,12 @@ These are inherited from the original implementation and are tracked as
   torrent this is not rare — 7 of the 12 files in Big Buck Bunny are affected.
   ([#3](https://github.com/kanya-approve/torram-ng/issues/3),
   [#11](https://github.com/kanya-approve/torram-ng/issues/11))
-- **The merge path writes pieces at incorrect offsets** and never verifies the result, so
-  combining sources can produce a corrupt file that reports success.
-  ([#1](https://github.com/kanya-approve/torram-ng/issues/1))
+- **Merged output is never verified after writing**, so a bad result would still report success.
+  Force a recheck in your torrent client.
+  ([#4](https://github.com/kanya-approve/torram-ng/issues/4))
+- **Paths in the torrent are not sanitized.** A malicious `.torrent` can write outside the output
+  directory, so only use ones you trust.
+  ([#7](https://github.com/kanya-approve/torram-ng/issues/7))
 - **`--minsize` defaults to 1 MiB**, so small-file torrents recover nothing unless you pass
   `--minsize 0`. ([#14](https://github.com/kanya-approve/torram-ng/issues/14))
 - **`--symlink` does nothing** — it is parsed but never implemented.
@@ -93,11 +96,9 @@ These are inherited from the original implementation and are tracked as
   ([#21](https://github.com/kanya-approve/torram-ng/issues/21))
 - Only BitTorrent v1 is supported. v2 and hybrid torrents are untested.
 
-A [rewrite of the core](https://github.com/kanya-approve/torram-ng/issues/28) around a global
-piece model is planned; it addresses most of the above structurally rather than one at a time.
-
-The tool only ever reads from the directories you point it at, and writes solely to the output
-directory. It does not modify your sources.
+Recovered files go to the output directory; merging also builds each file in the system temp
+directory first. Existing files in the output directory can be overwritten, so keep your sources
+elsewhere.
 
 ## Development
 
@@ -114,6 +115,15 @@ Two real torrents are included as parse-only fixtures — see [`tests/data/READM
 Known bugs are covered by `xfail(strict=True)` tests referencing their issue number. They keep
 CI green while documenting each defect as executable behaviour; when one is fixed its test
 starts failing, which is the signal to remove the marker.
+
+### Releasing
+
+The version comes from the git tag, so there is nothing to bump. Publishing a GitHub release
+builds that tag and uploads it to PyPI:
+
+```sh
+gh release create vX.Y.Z --target master --title "torram-ng X.Y.Z" --generate-notes
+```
 
 ## Credits
 
