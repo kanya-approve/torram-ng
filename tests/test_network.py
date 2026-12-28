@@ -16,7 +16,9 @@ Marked ``network`` and deselected by default; run with ``pytest -m network``.
 """
 
 import hashlib
+import http.client
 import pathlib
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -28,7 +30,7 @@ import pytest
 pytestmark = pytest.mark.network
 
 DATA = pathlib.Path(__file__).parent / "data"
-TIMEOUT = 120
+TIMEOUT = 30
 
 DEBIAN_TORRENT = DATA / "debian-13.6.0-amd64-netinst.iso.torrent"
 DEBIAN_URLS = [
@@ -42,28 +44,32 @@ DEBIAN_URLS = [
 ARCHIVE_ITEM = "alicesadventures19033gut"
 
 
-def _fetch(url, byte_range=None):
-    request = urllib.request.Request(url)
-    if byte_range:
-        request.add_header("Range", "bytes={}-{}".format(*byte_range))
-    last = None
-    for _ in range(3):
-        try:
-            with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-                return response.read()
-        except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
-            last = exc
-    raise AssertionError(f"could not fetch {url}: {last}")
+def _open(urls, read, **request_args):
+    """Return ``read(response)`` from the first URL that answers.
 
-
-def _fetch_first_available(urls, byte_range=None):
+    An outage skips the test. If every URL answers 4xx the content has moved, and
+    that fails: skipping would leave the test silently dead.
+    """
     errors = []
+    outage = False
     for url in urls:
-        try:
-            return _fetch(url, byte_range)
-        except AssertionError as exc:
-            errors.append(str(exc))
-    pytest.skip("no mirror reachable: {}".format("; ".join(errors)))
+        for attempt in range(3):
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url, **request_args), timeout=TIMEOUT) as response:
+                    return read(response)
+            # OSError covers URLError, timeouts and TLS errors raised partway through a read.
+            except (OSError, http.client.HTTPException) as exc:
+                errors.append(f"{url}: {exc}")
+                if isinstance(exc, urllib.error.HTTPError) and exc.code < 500 and exc.code != 429:
+                    break
+                outage = True
+                if attempt < 2:
+                    time.sleep(2 * 2**attempt)
+    (pytest.skip if outage else pytest.fail)("; ".join(errors))
+
+
+def _fetch(*urls, **request_args):
+    return _open(urls, lambda response: response.read(), **request_args)
 
 
 def _piece_digests(info):
@@ -77,7 +83,7 @@ def test_debian_iso_pieces_verify_against_real_bytes():
     piece_length = info["piece length"]
     wanted = 16  # 16 x 256 KiB = 4 MiB
 
-    data = _fetch_first_available(DEBIAN_URLS, (0, wanted * piece_length - 1))
+    data = _fetch(*DEBIAN_URLS, headers={"Range": f"bytes=0-{wanted * piece_length - 1}"})
     assert len(data) == wanted * piece_length
 
     expected = _piece_digests(info)
@@ -87,12 +93,7 @@ def test_debian_iso_pieces_verify_against_real_bytes():
 
 
 def test_debian_iso_length_matches_the_torrent():
-    request = urllib.request.Request(DEBIAN_URLS[0], method="HEAD")
-    try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-            length = int(response.headers["Content-Length"])
-    except (urllib.error.URLError, TimeoutError) as exc:
-        pytest.skip(f"mirror unreachable: {exc}")
+    length = _open(DEBIAN_URLS, lambda response: int(response.headers["Content-Length"]), method="HEAD")
 
     info = bencode.bdecode(DEBIAN_TORRENT.read_bytes())["info"]
     assert length == info["length"]
