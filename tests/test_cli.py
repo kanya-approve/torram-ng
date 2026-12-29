@@ -158,3 +158,15 @@ def test_hostile_paths_cannot_write_outside_the_output_directory(tmp_path, name,
     assert outside() == before
     assert result.returncode == 0, result.stderr
     assert "Skipping unsafe path" in result.stdout
+
+
+def test_a_harmless_slash_in_a_file_name_is_recovered(tmp_path):
+    torrent, stream, _contents = fixtures.make_torrent("t", [(("AC/DC.mp3",), 4096)], 1024)
+    (tmp_path / "test.torrent").write_bytes(torrent)
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "data.bin").write_bytes(stream)
+    out = tmp_path / "out"
+
+    run(str(tmp_path / "test.torrent"), str(tmp_path / "src"), "-o", str(out), "-ss", "--minsize", "0")
+
+    assert (out / "t" / "AC" / "DC.mp3").read_bytes() == stream
