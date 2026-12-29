@@ -109,37 +109,31 @@ def test_choosing_a_displayed_number_copies_that_candidate(tmp_path, torrent_b):
         assert filecmp.cmp(path, str(tmp_path / "out" / "aligned.bin"), shallow=False), number
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="under -ss a file with no attributable pieces is auto-skipped -- issue #3",
-)
 def test_sub_piece_file_is_recovered(complete_source):
-    """A file with no attributable pieces is dropped in automated mode.
-
-    Because no piece maps to tiny.txt, ``suggest_method`` returns 'S' and the
-    file is skipped. Interactively the user can still override that by choosing
-    a candidate number, so this is a bad default rather than an unavoidable
-    loss -- but under -s/-ss there is no prompt and the file is dropped with the
-    run still exiting 0.
-    """
     _recover(complete_source)
-    assert (complete_source / "out" / "gauntlet" / "tiny.txt").exists()
+    source, produced = (complete_source / d / "tiny.txt" for d in ("src", "out/gauntlet"))
+    assert produced.read_bytes() == source.read_bytes()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="pieces spanning file boundaries never verify -- issue #3",
-)
 def test_complete_source_verifies_every_piece(complete_source):
-    """The clearest statement of the core defect.
-
-    The source is a perfect copy, so every piece should verify. Instead a.bin
-    reports '3 of 4' and subdir/b.bin reports '1 of 2', because the pieces that
-    straddle a file boundary are read from one file only and hash a short buffer.
-    """
     result = _recover(complete_source)
-    assert "[3 of 4]" not in result.stdout
-    assert "[1 of 2]" not in result.stdout
+    rates = re.findall(r"\[(\d+) of (\d+)\]", result.stdout)
+    assert len(rates) == 4
+    assert all(good == total for good, total in rates), rates
+
+
+def test_many_small_files_of_one_size_are_told_apart(tmp_path):
+    """With a damaged second copy, trying every combination would take 40**20 hashes."""
+    paths = [(f"{i}.txt",) for i in range(20)]
+    torrent, _stream, contents = fixtures.make_torrent("small", [(path, 10) for path in paths], 1024)
+    (tmp_path / "test.torrent").write_bytes(torrent)
+    fixtures.write_tree(tmp_path / "src" / "good", contents)
+    fixtures.write_tree(tmp_path / "src" / "damaged", contents, {path: [(i % 10, 1)] for i, path in enumerate(paths)})
+
+    _recover(tmp_path)
+
+    for path in paths:
+        assert (tmp_path / "out" / "small").joinpath(*path).read_bytes() == contents[path]
 
 
 @pytest.mark.xfail(

@@ -1,6 +1,7 @@
 import functools
 import hashlib
 import io
+import itertools
 import os
 import re
 import shutil
@@ -16,6 +17,7 @@ DELUGE_DIR = '~/.config/deluge/state'
 QBITTORRENT_RESUME_CONF = '~/.config/qBittorrent/qBittorrent-resume.conf'
 FILES_DIR = '~'
 MINIMUM_FILESIZE_TO_SEARCH = 1024 * 1024
+MAX_PIECE_COMBINATIONS = 1000
 
 
 class AnsiFormatter(object):
@@ -45,7 +47,6 @@ args = None
 
 class FileInfo():
     def __init__(self):
-        self.start_offset = None
         self.isOriginal = False
         self.isHardlink = False
 
@@ -148,12 +149,7 @@ def load_qbittorrent_conf(hash):
 
 
 def check_file_chunk(hash, offset, length, filename):
-    with open(filename, "rb") as sfile:
-        sfile.seek(offset)
-        piece = sfile.read(length)
-
-        piece_hash = hashlib.sha1(piece).digest()
-        return piece_hash == hash
+    return hashlib.sha1(read_chunk(filename, offset, length)).digest() == hash
 
 
 def get_chunk(filesizes, global_offset):
@@ -183,7 +179,48 @@ def get_chunk(filesizes, global_offset):
     return (file_idx, global_offset - file_offset)
 
 
-def construct_file(file_infos, piece_length, dest_filename):
+def read_chunk(filename, offset, length):
+    with open(filename, "rb") as sfile:
+        sfile.seek(offset)
+        return sfile.read(length)
+
+
+def find_spanning_piece(hash, offset, length, files, torrent_files):
+    """
+    Return the verified bytes of a piece that covers several files, or None
+
+    Tries each copy of the torrent on its own, then mixes files with matching paths, then any files of the right size.
+    """
+    sizes = [f['length'] for f in torrent_files]
+    file_idx, file_offset = get_chunk(sizes, offset)
+    by_size = []    # for each file, the chunks by candidate
+    by_path = []    # for each file, the chunks by root of the copy
+    while length > 0 and file_idx < len(sizes):
+        size = min(length, sizes[file_idx] - file_offset)
+        if size > 0:
+            path = os.path.join(*torrent_files[file_idx]['path'])
+            chunks = {c: read_chunk(c, file_offset, size) for c in files.get(sizes[file_idx], [])}
+            by_size.append(chunks)
+            by_path.append({c[:-len(path)]: chunk for c, chunk in chunks.items() if c.endswith(os.sep + path)})
+            length -= size
+        file_idx += 1
+        file_offset = 0
+
+    def mix(parts):
+        # shortcut: stops at MAX_PIECE_COMBINATIONS, raise it if pieces with many damaged small files go unverified
+        distinct = [dict.fromkeys(chunks.values()) for chunks in parts]
+        return itertools.islice(itertools.product(*distinct), MAX_PIECE_COMBINATIONS)
+
+    roots = dict.fromkeys(root for chunks in by_path for root in chunks)
+    whole_copies = ([chunks.get(root, b'') for chunks in by_path] for root in roots)
+    for chunks in itertools.chain(whole_copies, mix(by_path), mix(by_size)):
+        piece = b''.join(chunks)
+        if hashlib.sha1(piece).digest() == hash:
+            return piece
+    return None
+
+
+def construct_file(file_infos, dest_filename):
     # TODO: Get biggest file
     max_num_of_good_chunks = max(fi.num_of_good_chunks for fi in file_infos)
     biggest_file = next(fi for fi in file_infos if fi.num_of_good_chunks == max_num_of_good_chunks)
@@ -200,13 +237,9 @@ def construct_file(file_infos, piece_length, dest_filename):
             for chunk_idx, chunks_merged in enumerate(zip(*[fi.chunks for fi in file_infos])):
                 for i, p in enumerate(chunks_merged):
                     if p:
-                        # copy chunk from and to (file_offset, piece_length)
-                        file_info = file_infos[i]
-                        src = open(file_info.path, 'rb')
-                        src.seek(file_info.start_offset + chunk_idx * piece_length)
-                        f.seek(file_info.start_offset + chunk_idx * piece_length)
-                        f.write(src.read(piece_length))
-                        src.close()
+                        offset, length = file_infos[i].ranges[chunk_idx]
+                        f.seek(offset)
+                        f.write(read_chunk(file_infos[i].path, offset, length))
                         break
 
     print("Move temporary file to ", dest_filename)
@@ -219,7 +252,7 @@ def ensure_dir_exists(f):
         os.makedirs(d)
 
 
-def guess_file(file_info, file_idx, files, pieces, piece_length, files_sizes_array, basedir):
+def guess_file(file_info, file_idx, files, pieces, piece_length, torrent_files, basedir):
     global args
     global fmt
     global save_path
@@ -245,6 +278,14 @@ def guess_file(file_info, file_idx, files, pieces, piece_length, files_sizes_arr
 
         uniq_filenames = remove_hard_links(files[file_length])
 
+        file_start = sum(f['length'] for f in torrent_files[:file_idx])
+        file_end = file_start + file_length
+        total_length = sum(f['length'] for f in torrent_files)
+
+        @functools.lru_cache(maxsize=2)     # a file shares at most its first and last piece
+        def spanning_piece(hash, piece_start, length):
+            return find_spanning_piece(hash, piece_start, length, files, torrent_files)
+
         for file in files[file_length]:
             file_info = FileInfo()
             file_info.path = file
@@ -255,29 +296,36 @@ def guess_file(file_info, file_idx, files, pieces, piece_length, files_sizes_arr
             else:
                 number_to_show = ' ' + str(len(file_infos)) + ' '
             if file in uniq_filenames:
-                pieces.seek(0)
+                first_piece = file_start // piece_length
+                pieces.seek(first_piece * 20)
                 sys.stdout.write(fmt.format(number_to_show, 'BLACK0', 'BOLD') + str(file))
 
                 num_of_checks = 0
                 num_of_successes = 0
-                offset = 0
                 pieces_list = []
-                while True:
+                file_info.ranges = []
+                is_too_long = os.path.getsize(file) > file_length
+                for piece_start in range(first_piece * piece_length, file_end, piece_length):
                     hash = pieces.read(20)
-                    if not hash:
-                        break
-                    idx, file_offset = get_chunk(files_sizes_array, offset * piece_length)
-                    if idx == file_idx and file_info.start_offset is None:
-                        file_info.start_offset = file_offset
+                    piece_end = min(piece_start + piece_length, total_length)
+                    start = max(piece_start, file_start)
+                    end = min(piece_end, file_end)
+                    offset, length = start - file_start, end - start
 
-                    if idx == file_idx:
-                        num_of_checks += 1
-                        hash_result = check_file_chunk(hash, file_offset, piece_length, file)
-                        pieces_list.append(hash_result)
-                        if hash_result:
-                            num_of_successes += 1
+                    if is_too_long and end == file_end:
+                        hash_result = False
+                    elif (start, end) == (piece_start, piece_end):
+                        hash_result = check_file_chunk(hash, offset, length, file)
+                    else:
+                        piece = spanning_piece(hash, piece_start, piece_end - piece_start)
+                        hash_result = piece is not None and \
+                            piece[start - piece_start:end - piece_start] == read_chunk(file, offset, length)
 
-                    offset += 1
+                    file_info.ranges.append((offset, length))
+                    pieces_list.append(hash_result)
+                    num_of_checks += 1
+                    if hash_result:
+                        num_of_successes += 1
 
                 file_info.chunks = pieces_list
                 file_info.num_of_good_chunks = num_of_successes
@@ -306,7 +354,7 @@ def guess_file(file_info, file_idx, files, pieces, piece_length, files_sizes_arr
             elif user_input.upper() == 'M':
                 print('Creating mixed file from multiple sources')
                 ensure_dir_exists(destination_path)
-                construct_file(file_infos, piece_length, destination_path + args.file_ext)
+                construct_file(file_infos, destination_path + args.file_ext)
                 break
             elif user_input.upper() == 'S':
                 print('Skipping...')
@@ -359,14 +407,12 @@ def run():
 
     # Check files one by one
     if 'files' in info:
-        files_sizes_array = [f['length'] for f in info['files']]
         file_idx = 0
         for f in info['files']:
-            guess_file(f, file_idx, files, pieces, info['piece length'], files_sizes_array, info['name'])
+            guess_file(f, file_idx, files, pieces, info['piece length'], info['files'], info['name'])
             file_idx += 1
     else:
-        files_sizes_array = [info['length']]
-        guess_file(info, 0, files, pieces, info['piece length'], files_sizes_array, '')
+        guess_file(info, 0, files, pieces, info['piece length'], [info], '')
 
 
 def main(argv=None):

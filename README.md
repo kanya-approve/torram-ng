@@ -69,16 +69,6 @@ ones are intact. Where several sources each hold different good pieces, it can c
 These are inherited from the original implementation and are tracked as
 [issues](https://github.com/kanya-approve/torram-ng/issues). The most significant:
 
-- **Pieces spanning file boundaries never verify.** In a multi-file torrent, a piece that
-  straddles two files is read from only the first one, so it always fails. Even a perfect,
-  complete source reports missing pieces. ([#3](https://github.com/kanya-approve/torram-ng/issues/3))
-- **Files with no attributable piece default to being skipped.** A file that fits entirely
-  inside a piece beginning in an earlier file gets no piece assigned to it, so it is reported
-  `[0 of 0] (Bad)` and the suggested action is Skip. Interactively you can override this by
-  choosing a candidate number; under `-s`/`-ss` it is dropped without prompting. On a real
-  torrent this is not rare — 7 of the 12 files in Big Buck Bunny are affected.
-  ([#3](https://github.com/kanya-approve/torram-ng/issues/3),
-  [#11](https://github.com/kanya-approve/torram-ng/issues/11))
 - **Merged output is never verified after writing**, so a bad result would still report success.
   Force a recheck in your torrent client.
   ([#4](https://github.com/kanya-approve/torram-ng/issues/4))
@@ -87,6 +77,8 @@ These are inherited from the original implementation and are tracked as
   ([#7](https://github.com/kanya-approve/torram-ng/issues/7))
 - **`--minsize` defaults to 1 MiB**, so small-file torrents recover nothing unless you pass
   `--minsize 0`. ([#14](https://github.com/kanya-approve/torram-ng/issues/14))
+  Pieces shared with an excluded file cannot be verified either.
+- **Zero-length files are not created.** ([#11](https://github.com/kanya-approve/torram-ng/issues/11))
 - **`--symlink` does nothing** — it is parsed but never implemented.
   ([#17](https://github.com/kanya-approve/torram-ng/issues/17))
 - **`-a` / `--autodetect_output_dir` cannot work**; it needs PyQt4, which has no Python 3 build.

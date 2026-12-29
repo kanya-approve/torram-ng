@@ -3,8 +3,6 @@
 import hashlib
 import os
 
-import pytest
-
 import fixtures
 from torram_ng.cli import check_file_chunk, get_chunk
 
@@ -43,28 +41,6 @@ def test_single_file_torrent_all_pieces_verify(tmp_path, torrent_b):
     for index in range(len(stream) // piece_length):
         digest = _piece_digest(stream, index, piece_length)
         assert check_file_chunk(digest, index * piece_length, piece_length, path) is True, index
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="a piece spanning file boundaries is read from one file only -- issue #3",
-)
-def test_spanning_piece_verifies(tmp_path, torrent_a):
-    """Piece 3 spans a.bin, tiny.txt and subdir/b.bin.
-
-    ``check_file_chunk`` seeks into a.bin and asks for a full piece, but only
-    1,696 bytes remain there, so it hashes a truncated buffer and can never
-    match. Every piece straddling a file boundary fails this way.
-    """
-    _, stream, contents = torrent_a
-    fixtures.write_tree(tmp_path, contents)
-
-    piece_length = fixtures.TORRENT_A_PIECE_LENGTH
-    digest = _piece_digest(stream, 3, piece_length)
-    sizes = [length for _, length in fixtures.TORRENT_A_FILES]
-    _, offset = get_chunk(sizes, 3 * piece_length)
-
-    assert check_file_chunk(digest, offset, piece_length, os.path.join(str(tmp_path), "a.bin")) is True
 
 
 def test_final_partial_piece_verifies_when_sizes_match(tmp_path, torrent_a):
