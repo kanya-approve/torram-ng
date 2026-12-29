@@ -140,7 +140,6 @@ def test_zero_length_file_is_created(complete_source):
     ids=["parent-components", "slash-in-component", "absolute", "parent-in-name", "single-file-name"],
 )
 def test_hostile_paths_cannot_write_outside_the_output_directory(tmp_path, name, path):
-    """A .torrent is untrusted input."""
     if path is not None:
         path = tuple(part.format(root=tmp_path) for part in path)
     torrent, stream, _contents = fixtures.make_torrent(name, [(path, 4096)], 1024)
