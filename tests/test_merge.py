@@ -26,7 +26,6 @@ def test_merging_complementary_partials_restores_the_file(tmp_path, path):
 
 
 def test_a_spanning_piece_is_merged_from_different_copies(tmp_path):
-    """The piece shared by a.bin and b.bin has its good halves in different copies."""
     a, b = ("a.bin",), ("b.bin",)
     contents, out = merge(
         tmp_path,

@@ -186,34 +186,29 @@ def read_chunk(filename, offset, length):
 
 
 def find_spanning_piece(hash, offset, length, files, torrent_files):
-    """
-    Return the verified bytes of a piece that covers several files, or None
-
-    Tries each copy of the torrent on its own, then mixes files with matching paths, then any files of the right size.
-    """
     sizes = [f['length'] for f in torrent_files]
     file_idx, file_offset = get_chunk(sizes, offset)
-    by_size = []    # for each file, the chunks by candidate
-    by_path = []    # for each file, the chunks by root of the copy
+    chunks_by_candidate = []
+    chunks_by_root = []
     while length > 0 and file_idx < len(sizes):
         size = min(length, sizes[file_idx] - file_offset)
         if size > 0:
             path = os.path.join(*torrent_files[file_idx]['path'])
             chunks = {c: read_chunk(c, file_offset, size) for c in files.get(sizes[file_idx], [])}
-            by_size.append(chunks)
-            by_path.append({c[:-len(path)]: chunk for c, chunk in chunks.items() if c.endswith(os.sep + path)})
+            chunks_by_candidate.append(chunks)
+            chunks_by_root.append({c[:-len(path)]: chunk for c, chunk in chunks.items() if c.endswith(os.sep + path)})
             length -= size
         file_idx += 1
         file_offset = 0
 
     def mix(parts):
-        # shortcut: stops at MAX_PIECE_COMBINATIONS, raise it if pieces with many damaged small files go unverified
+        # shortcut: a piece with many damaged small files can go unverified, raise the limit if that happens
         distinct = [dict.fromkeys(chunks.values()) for chunks in parts]
         return itertools.islice(itertools.product(*distinct), MAX_PIECE_COMBINATIONS)
 
-    roots = dict.fromkeys(root for chunks in by_path for root in chunks)
-    whole_copies = ([chunks.get(root, b'') for chunks in by_path] for root in roots)
-    for chunks in itertools.chain(whole_copies, mix(by_path), mix(by_size)):
+    roots = dict.fromkeys(root for chunks in chunks_by_root for root in chunks)
+    whole_copies = ([chunks.get(root, b'') for chunks in chunks_by_root] for root in roots)
+    for chunks in itertools.chain(whole_copies, mix(chunks_by_root), mix(chunks_by_candidate)):
         piece = b''.join(chunks)
         if hashlib.sha1(piece).digest() == hash:
             return piece
