@@ -229,6 +229,12 @@ def guess_file(file_info, file_idx, files, pieces, piece_length, files_sizes_arr
     else:
         file_name = file_info['name']
 
+    # The torrent is untrusted: a part holding '..' or a separator could leave the output directory
+    parts = [basedir] + list(file_info.get('path', [file_name]))
+    if any(part == '..' or os.path.basename(part) != part for part in parts):
+        print("Skipping unsafe path: %r" % (os.path.join(basedir, file_name),))
+        return
+
     file_length = file_info['length']
     destination_path = os.path.join(save_path, basedir, file_name)
 

@@ -126,3 +126,36 @@ def test_complete_source_verifies_every_piece(complete_source):
 def test_zero_length_file_is_created(complete_source):
     _recover(complete_source)
     assert (complete_source / "out" / "gauntlet" / "empty.dat").exists()
+
+
+@pytest.mark.parametrize(
+    ("name", "path"),
+    [
+        ("t", ("..", "..", "escaped.bin")),
+        ("t", ("../../escaped.bin",)),
+        ("t", ("{root}/escaped.bin",)),
+        ("../escaped", ("a.bin",)),
+        ("../escaped.bin", None),
+    ],
+    ids=["parent-components", "slash-in-component", "absolute", "parent-in-name", "single-file-name"],
+)
+def test_hostile_paths_cannot_write_outside_the_output_directory(tmp_path, name, path):
+    """A .torrent is untrusted input."""
+    if path is not None:
+        path = tuple(part.format(root=tmp_path) for part in path)
+    torrent, stream, _contents = fixtures.make_torrent(name, [(path, 4096)], 1024)
+    (tmp_path / "test.torrent").write_bytes(torrent)
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "data.bin").write_bytes(stream)
+    out = tmp_path / "out"
+    (out / "t").mkdir(parents=True)
+
+    def outside():
+        return {p for p in tmp_path.rglob("*") if out not in p.parents}
+
+    before = outside()
+    result = run(str(tmp_path / "test.torrent"), str(tmp_path / "src"), "-o", str(out), "-ss", "--minsize", "0")
+
+    assert outside() == before
+    assert result.returncode == 0, result.stderr
+    assert "Skipping unsafe path" in result.stdout
