@@ -381,6 +381,7 @@ def guess_file(file_info, file_idx, files, pieces, piece_length, torrent_files, 
                 sys.stdout.write(fmt.format(number_to_show, 'BLACK0', 'BOLD') + str(file) + " hardlink -> skipped\n")
 
         suggestion = suggest_method(file_infos)
+        output_existed = os.path.exists(output_path)
         while True:
             user_input = ''
             if args.autoskip < 2 and not (suggestion == 'S' and args.autoskip > 0):
@@ -407,6 +408,10 @@ def guess_file(file_info, file_idx, files, pieces, piece_length, torrent_files, 
                 args.autoskip = 2
             else:
                 print('Mmmm?')
+
+        if output_existed and user_input.upper() != 'S':
+            # The repaired file may now complete a piece that an earlier search could not
+            spanning_piece.cache_clear()
 
     else:
         if args.verbose > 0:

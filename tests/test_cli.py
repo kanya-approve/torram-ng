@@ -282,3 +282,20 @@ def test_a_finished_file_is_not_copied_again_with_a_file_extension(tmp_path):
     fixtures.write_tree(tmp_path / "out" / "small", contents)
     run(str(tmp_path / "test.torrent"), str(tmp_path), "-o", str(tmp_path / "out"), "-ss", "--fileext", ".!qB")
     assert not list((tmp_path / "out").rglob("*.!qB"))
+
+
+def test_a_shared_piece_is_searched_again_after_a_repair(tmp_path, monkeypatch):
+    """Repairing a.bin restores its length, and its last bytes really are zeros."""
+    det_bytes = fixtures.det_bytes
+    monkeypatch.setattr(fixtures, "det_bytes", lambda n, seed: det_bytes(n - 100, seed) + bytes(100))
+    a, b = ("a.bin",), ("b.bin",)
+    torrent, _stream, contents = fixtures.make_torrent("small", [(a, 2500), (b, 1500)], 1024)
+    (tmp_path / "test.torrent").write_bytes(torrent)
+    out = tmp_path / "src" / "out"
+    fixtures.write_tree(out / "small", {a: contents[a][:2400]}, {a: [(0, 1)]})
+    fixtures.write_tree(tmp_path / "src" / "copy", {a: contents[a][:1024] + b"\1" * 1476, b: contents[b]})
+
+    result = run(str(tmp_path / "test.torrent"), str(tmp_path / "src"), "-o", str(out), "-ss")
+
+    assert (out / "small" / "a.bin").read_bytes() == contents[a]
+    assert "[2 of 2]" in result.stdout.split("Processing file: b.bin")[1]
