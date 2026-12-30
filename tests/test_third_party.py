@@ -30,7 +30,6 @@ def files(root):
         ("rain/sample_torrent.torrent", "rain/sample_torrent"),
     ],
 )
-@pytest.mark.xfail(strict=True, reason="files with no piece of their own are skipped -- issue #3")
 def test_complete_content_is_recovered(tmp_path, torrent, content):
     source = tmp_path / "src" / pathlib.Path(content).name
     shutil.copytree(str(CONTENT / content), str(source))

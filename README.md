@@ -42,8 +42,8 @@ torram-ng [-h] [--symlink] [--minsize MINSIZE] [-v] [-o OUTPUT_DIR] [-a]
 |---|---|
 | `torrentFile` | the `.torrent` to analyze |
 | `root` | directory to search recursively for candidate files |
-| `-o`, `--output_dir` | where to write recovered files (**required in practice**, see limitations) |
-| `--minsize` | smallest file size to consider, in bytes. Defaults to 1 MiB, which silently excludes smaller files — pass `--minsize 0` |
+| `-o`, `--output_dir` | where to create recovered files (default: the current directory) |
+| `--minsize` | ignore files of this many bytes or fewer (default: 0). Pieces shared with an ignored file cannot be verified |
 | `-s`, `--autoskip` | skip prompting when there is only one option; `-ss` automates further |
 | `-v`, `--verbose` | repeat for more detail (`-vv`, `-vvv`) |
 | `-c`, `--use_color` | ANSI colour output |
@@ -52,7 +52,7 @@ torram-ng [-h] [--symlink] [--minsize MINSIZE] [-v] [-o OUTPUT_DIR] [-a]
 Example — scan two drives and rebuild into `./recovered`:
 
 ```sh
-torram-ng show.torrent /mnt/disk1 -o ./recovered --minsize 0 -ss
+torram-ng show.torrent /mnt/disk1 -o ./recovered -ss
 ```
 
 After recovery, run a **force recheck** in your torrent client so it notices the files changed.
@@ -69,21 +69,9 @@ ones are intact. Where several sources each hold different good pieces, it can c
 These are inherited from the original implementation and are tracked as
 [issues](https://github.com/kanya-approve/torram-ng/issues). The most significant:
 
-- **Pieces spanning file boundaries never verify.** In a multi-file torrent, a piece that
-  straddles two files is read from only the first one, so it always fails. Even a perfect,
-  complete source reports missing pieces. ([#3](https://github.com/kanya-approve/torram-ng/issues/3))
-- **Files with no attributable piece default to being skipped.** A file that fits entirely
-  inside a piece beginning in an earlier file gets no piece assigned to it, so it is reported
-  `[0 of 0] (Bad)` and the suggested action is Skip. Interactively you can override this by
-  choosing a candidate number; under `-s`/`-ss` it is dropped without prompting. On a real
-  torrent this is not rare — 7 of the 12 files in Big Buck Bunny are affected.
-  ([#3](https://github.com/kanya-approve/torram-ng/issues/3),
-  [#11](https://github.com/kanya-approve/torram-ng/issues/11))
 - **Merged output is never verified after writing**, so a bad result would still report success.
   Force a recheck in your torrent client.
   ([#4](https://github.com/kanya-approve/torram-ng/issues/4))
-- **`--minsize` defaults to 1 MiB**, so small-file torrents recover nothing unless you pass
-  `--minsize 0`. ([#14](https://github.com/kanya-approve/torram-ng/issues/14))
 - **`--symlink` does nothing** — it is parsed but never implemented.
   ([#17](https://github.com/kanya-approve/torram-ng/issues/17))
 - **`-a` / `--autodetect_output_dir` cannot work**; it needs PyQt4, which has no Python 3 build.
@@ -93,9 +81,13 @@ These are inherited from the original implementation and are tracked as
   ([#21](https://github.com/kanya-approve/torram-ng/issues/21))
 - Only BitTorrent v1 is supported. v2 and hybrid torrents are untested.
 
-Recovered files go to the output directory; merging also builds each file in the system temp
-directory first. Existing files in the output directory can be overwritten, so keep your sources
-elsewhere.
+Files and folders are created in the directory you run `torram-ng` from, or in the one given with
+`-o`. Files already there are repaired in place, writing only the parts that change. Parts that cannot
+be checked are left alone, unless they are missing or all zeros. Repairing a file also changes its
+hardlinks, and follows symlinks to files outside that directory.
+
+Don't let another program, such as a running torrent client, change these files or the ones being
+searched while `torram-ng` runs. It could then copy data that no longer matches what it checked.
 
 ## Development
 
