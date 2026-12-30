@@ -42,7 +42,7 @@ torram-ng [-h] [--symlink] [--minsize MINSIZE] [-v] [-o OUTPUT_DIR] [-a]
 |---|---|
 | `torrentFile` | the `.torrent` to analyze |
 | `root` | directory to search recursively for candidate files |
-| `-o`, `--output_dir` | where to write recovered files (**required in practice**, see limitations) |
+| `-o`, `--output_dir` | where to create recovered files (default: the current directory) |
 | `--minsize` | smallest file size to consider, in bytes. Defaults to 1 MiB, which silently excludes smaller files — pass `--minsize 0` |
 | `-s`, `--autoskip` | skip prompting when there is only one option; `-ss` automates further |
 | `-v`, `--verbose` | repeat for more detail (`-vv`, `-vvv`) |
@@ -85,8 +85,9 @@ These are inherited from the original implementation and are tracked as
   ([#21](https://github.com/kanya-approve/torram-ng/issues/21))
 - Only BitTorrent v1 is supported. v2 and hybrid torrents are untested.
 
-Recovered files go to the output directory. Files already there are repaired in place, writing only
-the parts that change. This also changes any hardlinks to them, so keep your sources elsewhere.
+Files and folders are created in the directory you run `torram-ng` from, or in the one given with
+`-o`. Files already there are repaired in place, writing only the parts that change. This also changes
+any hardlinks to them.
 
 ## Development
 

@@ -398,8 +398,8 @@ def run():
 
     torrent_files = info.get('files', [info])
 
-    # num_of_candidates is only a cache key: guess_file can add candidates, which may complete a piece
-    @functools.lru_cache(maxsize=2)     # a file shares at most its first and last piece
+    # Files sharing a piece reuse one search. A new num_of_candidates means there are more files to try, so search again.
+    @functools.lru_cache(maxsize=2)
     def spanning_piece(hash, offset, length, num_of_candidates):
         return find_spanning_piece(hash, offset, length, files, torrent_files)
 
@@ -429,8 +429,8 @@ def main(argv=None):
                         help='Minimum file size in bytes to be recoverable. Default: ' + str(MINIMUM_FILESIZE_TO_SEARCH))
     parser.add_argument('-v', '--verbose', action='count', default=0,
                         help='Be verbose (multiple levels: use -vv or -vvv to see more)')
-    parser.add_argument('-o', '--output_dir', dest='output_dir',
-                        help='Output directory where to place recreated files')
+    parser.add_argument('-o', '--output_dir', dest='output_dir', default='.',
+                        help='Output directory where to place recreated files. Default: the current directory')
     parser.add_argument('-a', '--autodetect_output_dir', dest='autodetect_output_dir', action='store_true',
                         help='Autodetect output directory (only qBittorrent currently supported)')
     parser.add_argument('-c', '--use_color', dest='use_color', action='store_true', help='Output format: [ansi, ascii]')
