@@ -2,6 +2,7 @@ import functools
 import hashlib
 import io
 import os
+import pathlib
 import re
 import shutil
 import stat
@@ -228,6 +229,11 @@ def guess_file(file_info, file_idx, files, pieces, piece_length, files_sizes_arr
         file_name = os.path.join(*file_info['path'])
     else:
         file_name = file_info['name']
+
+    relative_path = pathlib.PurePath(basedir, file_name)
+    if relative_path.anchor or '..' in relative_path.parts:
+        print("Skipping unsafe path: %r" % (str(relative_path),))
+        return
 
     file_length = file_info['length']
     destination_path = os.path.join(save_path, basedir, file_name)
