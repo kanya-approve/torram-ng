@@ -96,17 +96,21 @@ def test_choosing_a_displayed_number_copies_that_candidate(tmp_path, torrent_b):
     (src / "good.bin").write_bytes(good)
     (src / "bad.bin").write_bytes(b"\0" * len(good))
     os.link(str(src / "bad.bin"), str(src / "bad-link.bin"))
+    destination = tmp_path / "aligned.bin"
+    destination.write_bytes(b"\1" * len(good))
 
     def choose(answer):
-        return run(str(tmp_path / "test.torrent"), str(src), "-o", str(tmp_path / "out"), answers=answer + "\n")
+        return run(str(tmp_path / "test.torrent"), str(tmp_path), "-o", str(tmp_path), answers=answer + "\n")
 
-    shown = re.findall(r"^ (\d+) (.+) \[\d+ of \d+\]", choose("S").stdout, re.MULTILINE)
+    listing = choose("S").stdout
+    assert f" * {destination} [" in listing
+    shown = re.findall(r"^ (\d+) (.+) \[\d+ of \d+\]", listing, re.MULTILINE)
     assert len(shown) == 2
 
     for number, path in shown:
         result = choose(number)
         assert result.returncode == 0, result.stderr
-        assert filecmp.cmp(path, str(tmp_path / "out" / "aligned.bin"), shallow=False), number
+        assert filecmp.cmp(path, str(destination), shallow=False), number
 
 
 @pytest.mark.xfail(
