@@ -253,7 +253,7 @@ def guess_file(file_info, file_idx, files, pieces, piece_length, files_sizes_arr
                 number_to_show = ' * '
                 file_info.isOriginal = True
             else:
-                number_to_show = ' ' + str(len(file_infos)) + ' '
+                number_to_show = ' ' + str(len(file_infos)) + ' ' if file in uniq_filenames else ' - '
             if file in uniq_filenames:
                 pieces.seek(0)
                 sys.stdout.write(fmt.format(number_to_show, 'BLACK0', 'BOLD') + str(file))
@@ -287,7 +287,7 @@ def guess_file(file_info, file_idx, files, pieces, piece_length, files_sizes_arr
                 pattern = ' [{0} of {1}] ({2})'
                 print(fmt.format(pattern.format(num_of_successes, num_of_checks, result_message), color_code))
             else:
-                sys.stdout.write(fmt.format(' - ', 'BLACK0', 'BOLD') + str(file) + " hardlink -> skipped\n")
+                sys.stdout.write(fmt.format(number_to_show, 'BLACK0', 'BOLD') + str(file) + " hardlink -> skipped\n")
 
         suggestion = suggest_method(file_infos)
         while True:
