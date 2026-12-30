@@ -190,28 +190,41 @@ def read_chunk(filename, offset, length):
 def find_spanning_piece(hash, offset, length, files, torrent_files):
     sizes = [f['length'] for f in torrent_files]
     file_idx, file_offset = get_chunk(sizes, offset)
-    chunks_by_candidate = []
-    chunks_by_root = []
+    ranges = []
+    candidates = []
+    candidates_by_root = []
     while length > 0 and file_idx < len(sizes):
         size = min(length, sizes[file_idx] - file_offset)
         if size > 0:
             path = os.path.join(*torrent_files[file_idx]['path'])
-            chunks = {c: read_chunk(c, file_offset, size) for c in files.get(sizes[file_idx], [])}
-            chunks_by_candidate.append(chunks)
-            chunks_by_root.append({c[:-len(path)]: chunk for c, chunk in chunks.items() if c.endswith(os.sep + path)})
+            same_size = files.get(sizes[file_idx], [])
+            ranges.append((file_offset, size))
+            candidates.append(same_size)
+            candidates_by_root.append({c[:-len(path)]: c for c in same_size if c.endswith(os.sep + path)})
             length -= size
         file_idx += 1
         file_offset = 0
 
-    def mix(parts):
-        # shortcut: a piece with many damaged small files can go unverified, raise the limit if that happens
-        distinct = [dict.fromkeys(chunks.values()) for chunks in parts]
-        return itertools.islice(itertools.product(*distinct), MAX_PIECE_COMBINATIONS)
+    def whole_copies():
+        for root in dict.fromkeys(root for by_root in candidates_by_root for root in by_root):
+            if all(root in by_root for by_root in candidates_by_root):
+                yield [by_root[root] for by_root in candidates_by_root]
 
-    roots = dict.fromkeys(root for chunks in chunks_by_root for root in chunks)
-    whole_copies = ([chunks.get(root, b'') for chunks in chunks_by_root] for root in roots)
-    for chunks in itertools.chain(whole_copies, mix(chunks_by_root), mix(chunks_by_candidate)):
-        piece = b''.join(chunks)
+    def mix(parts):
+        distinct = []
+        for part, (start, size) in zip(parts, ranges):
+            by_digest = {}
+            for c in part:
+                by_digest.setdefault(hashlib.sha1(read_chunk(c, start, size)).digest(), c)
+            distinct.append(by_digest.values())
+        # shortcut: a piece with many damaged small files can go unverified, raise the limit if that happens
+        yield from itertools.islice(itertools.product(*distinct), MAX_PIECE_COMBINATIONS)
+
+    # Consecutive combinations mostly differ in one file, so keeping the last one saves most of the reads.
+    read = functools.lru_cache(maxsize=len(ranges))(read_chunk)
+    same_paths = [by_root.values() for by_root in candidates_by_root]
+    for paths in itertools.chain(whole_copies(), mix(same_paths), mix(candidates)):
+        piece = b''.join(read(path, start, size) for path, (start, size) in zip(paths, ranges))
         if hashlib.sha1(piece).digest() == hash:
             return piece
     return None
