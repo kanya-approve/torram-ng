@@ -199,7 +199,7 @@ def test_renamed_files_sharing_a_piece_are_recovered(tmp_path):
 
 
 def test_a_piece_is_mixed_from_two_damaged_copies(tmp_path):
-    paths, contents = _small_files(tmp_path, 8)
+    paths, contents = _small_files(tmp_path, 14)
     fixtures.write_tree(tmp_path / "src" / "a", contents, {path: [(0, 10)] for path in paths[::2]})
     fixtures.write_tree(tmp_path / "src" / "b", contents, {path: [(0, 10)] for path in paths[1::2]})
     _recover(tmp_path)

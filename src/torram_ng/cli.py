@@ -17,7 +17,7 @@ DELUGE_DIR = '~/.config/deluge/state'
 QBITTORRENT_RESUME_CONF = '~/.config/qBittorrent/qBittorrent-resume.conf'
 FILES_DIR = '~'
 MINIMUM_FILESIZE_TO_SEARCH = 0
-MAX_PIECE_COMBINATIONS = 1000
+MAX_PIECE_COMBINATIONS = 25000
 
 
 class AnsiFormatter(object):
@@ -187,9 +187,10 @@ def read_chunk(filename, offset, length):
         return sfile.read(length)
 
 
-def find_spanning_piece(hash, offset, length, files, torrent_files):
+def find_spanning_piece(hash, offset, length, files, torrent_files, pieces, piece_length):
     sizes = [f['length'] for f in torrent_files]
     file_idx, file_offset = get_chunk(sizes, offset)
+    file_idxs = []
     ranges = []
     candidates = []
     candidates_by_root = []
@@ -198,6 +199,7 @@ def find_spanning_piece(hash, offset, length, files, torrent_files):
         if size > 0:
             path = os.path.join(*torrent_files[file_idx]['path'])
             same_size = files.get(sizes[file_idx], [])
+            file_idxs.append(file_idx)
             ranges.append((file_offset, size))
             candidates.append(same_size)
             candidates_by_root.append({c[:-len(path)]: c for c in same_size if c.endswith(os.sep + path)})
@@ -220,13 +222,35 @@ def find_spanning_piece(hash, offset, length, files, torrent_files):
         # shortcut: a piece with many damaged small files can go unverified, raise the limit if that happens
         yield from itertools.islice(itertools.product(*distinct), MAX_PIECE_COMBINATIONS)
 
-    # Consecutive combinations mostly differ in one file, so keeping the last one saves most of the reads.
-    read = functools.lru_cache(maxsize=len(ranges))(read_chunk)
+    def has_own_piece(candidate, file_idx):
+        file_start = sum(sizes[:file_idx])
+        file_end = file_start + sizes[file_idx]
+        own_pieces = [i for i in range(file_start // piece_length, file_end // piece_length)
+                      if i * piece_length >= file_start]
+        for i in own_pieces[:1] + own_pieces[-1:]:
+            if check_file_chunk(pieces[i * 20:i * 20 + 20], i * piece_length - file_start, piece_length, candidate):
+                return True
+        return False
+
+    def recognised():
+        for file_idx, same_size in zip(file_idxs, candidates):
+            yield [c for c in same_size if has_own_piece(c, file_idx)] or same_size
+
     same_paths = [by_root.values() for by_root in candidates_by_root]
-    for paths in itertools.chain(whole_copies(), mix(same_paths), mix(candidates)):
-        piece = b''.join(read(path, start, size) for path, (start, size) in zip(paths, ranges))
-        if hashlib.sha1(piece).digest() == hash:
-            return piece
+    previous = []
+    hashes = [hashlib.sha1()]
+    for paths in itertools.chain(whole_copies(), mix(same_paths), mix(recognised())):
+        unchanged = 0
+        while unchanged < len(previous) and paths[unchanged] == previous[unchanged]:
+            unchanged += 1
+        del hashes[unchanged + 1:]
+        for path, (start, size) in zip(paths[unchanged:], ranges[unchanged:]):
+            longer = hashes[-1].copy()
+            longer.update(read_chunk(path, start, size))
+            hashes.append(longer)
+        if hashes[-1].digest() == hash:
+            return b''.join(read_chunk(path, start, size) for path, (start, size) in zip(paths, ranges))
+        previous = paths
     return None
 
 
@@ -425,7 +449,8 @@ def run():
     # Files sharing a piece reuse one search. A new num_of_candidates means there are more files to try, so search again.
     @functools.lru_cache(maxsize=2)
     def spanning_piece(hash, offset, length, num_of_candidates):
-        return find_spanning_piece(hash, offset, length, files, torrent_files)
+        return find_spanning_piece(
+            hash, offset, length, files, torrent_files, info['pieces'], info['piece length'])
 
     # Check files one by one
     if 'files' in info:

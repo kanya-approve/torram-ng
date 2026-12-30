@@ -22,7 +22,7 @@ def search(tmp_path):
         fixtures.write_tree(tmp_path, {(prefix + name,): data for (name,), data in contents.items()})
         files = {SIZE: [str(tmp_path / (prefix + name)) for (name,) in paths]}
         torrent_files = [{"length": SIZE, "path": list(path)} for path in paths]
-        return cli.find_spanning_piece(hashlib.sha1(wanted).digest(), 0, PIECE, files, torrent_files)
+        return cli.find_spanning_piece(hashlib.sha1(wanted).digest(), 0, PIECE, files, torrent_files, b"", PIECE)
 
     return run, stream[:PIECE]
 
@@ -33,7 +33,7 @@ def test_matching_names_are_tried_before_reading_other_files(search, monkeypatch
     read_chunk = cli.read_chunk
     monkeypatch.setattr(cli, "read_chunk", lambda *args: reads.append(args) or read_chunk(*args))
     assert run() == piece
-    assert len(reads) == FILES_PER_PIECE
+    assert len(reads) == 2 * FILES_PER_PIECE
 
 
 def test_a_failed_search_does_not_keep_every_file_in_memory(search):
@@ -45,3 +45,26 @@ def test_a_failed_search_does_not_keep_every_file_in_memory(search):
     finally:
         tracemalloc.stop()
     assert peak < 5 * PIECE
+
+
+def test_a_file_is_recognised_by_the_pieces_only_it_contains(tmp_path):
+    """200 files have 40,000 pairs, more than are tried."""
+    piece_length = 64
+    size = 2 * piece_length + 16
+    paths = [(f"{i:03}.bin",) for i in range(200)]
+    _torrent, stream, contents = fixtures.make_torrent("t", [(path, size) for path in paths], piece_length)
+    renamed = {(f"{199 - i:03}.renamed",): contents[path] for i, path in enumerate(paths)}
+    fixtures.write_tree(tmp_path, renamed)
+    pieces = b"".join(
+        hashlib.sha1(stream[i : i + piece_length]).digest() for i in range(0, len(stream), piece_length)
+    )
+    files = {size: [str(tmp_path / name) for (name,) in sorted(renamed)]}
+    torrent_files = [{"length": size, "path": list(path)} for path in paths]
+    index = size // piece_length
+    offset = index * piece_length
+    wanted = stream[offset : offset + piece_length]
+
+    found = cli.find_spanning_piece(
+        hashlib.sha1(wanted).digest(), offset, piece_length, files, torrent_files, pieces, piece_length
+    )
+    assert found == wanted
