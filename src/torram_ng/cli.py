@@ -18,6 +18,7 @@ QBITTORRENT_RESUME_CONF = '~/.config/qBittorrent/qBittorrent-resume.conf'
 FILES_DIR = '~'
 MINIMUM_FILESIZE_TO_SEARCH = 0
 MAX_PIECE_COMBINATIONS = 25000
+MAX_FALLBACK_COMBINATIONS = 1000
 
 
 class AnsiFormatter(object):
@@ -239,7 +240,9 @@ def find_spanning_piece(hash, offset, length, files, torrent_files, pieces, piec
     same_paths = [by_root.values() for by_root in candidates_by_root]
     previous = []
     hashes = [hashlib.sha1()]
-    for paths in itertools.chain(whole_copies(), mix(same_paths), mix(recognised())):
+    # recognised() can leave out a badly damaged copy that is good in this piece
+    fallback = itertools.islice(mix(candidates), MAX_FALLBACK_COMBINATIONS)
+    for paths in itertools.chain(whole_copies(), mix(same_paths), mix(recognised()), fallback):
         unchanged = 0
         while unchanged < len(previous) and paths[unchanged] == previous[unchanged]:
             unchanged += 1

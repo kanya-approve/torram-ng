@@ -55,9 +55,7 @@ def test_a_file_is_recognised_by_the_pieces_only_it_contains(tmp_path):
     _torrent, stream, contents = fixtures.make_torrent("t", [(path, size) for path in paths], piece_length)
     renamed = {(f"{199 - i:03}.renamed",): contents[path] for i, path in enumerate(paths)}
     fixtures.write_tree(tmp_path, renamed)
-    pieces = b"".join(
-        hashlib.sha1(stream[i : i + piece_length]).digest() for i in range(0, len(stream), piece_length)
-    )
+    pieces = b"".join(hashlib.sha1(stream[i : i + piece_length]).digest() for i in range(0, len(stream), piece_length))
     files = {size: [str(tmp_path / name) for (name,) in sorted(renamed)]}
     torrent_files = [{"length": size, "path": list(path)} for path in paths]
     index = size // piece_length
@@ -68,3 +66,24 @@ def test_a_file_is_recognised_by_the_pieces_only_it_contains(tmp_path):
         hashlib.sha1(wanted).digest(), offset, piece_length, files, torrent_files, pieces, piece_length
     )
     assert found == wanted
+
+
+def test_a_copy_damaged_everywhere_else_can_complete_a_piece(tmp_path):
+    piece_length = 1024
+    size = 2 * piece_length + 512
+    _torrent, stream, contents = fixtures.make_torrent("t", [(("a",), size), (("b",), size)], piece_length)
+    a = contents[("a",)]
+    copies = {
+        "good-start": a[: 2 * piece_length] + bytes(512),
+        "good-end": bytes(2 * piece_length) + a[2 * piece_length :],
+        "renamed-b": contents[("b",)],
+    }
+    fixtures.write_tree(tmp_path, {(name,): data for name, data in copies.items()})
+    pieces = b"".join(hashlib.sha1(stream[i : i + piece_length]).digest() for i in range(0, len(stream), piece_length))
+    files = {size: [str(tmp_path / name) for name in copies]}
+    torrent_files = [{"length": size, "path": ["a"]}, {"length": size, "path": ["b"]}]
+
+    found = cli.find_spanning_piece(
+        pieces[40:60], 2 * piece_length, piece_length, files, torrent_files, pieces, piece_length
+    )
+    assert found == stream[2 * piece_length : 3 * piece_length]
