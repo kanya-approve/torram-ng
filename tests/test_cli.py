@@ -96,17 +96,21 @@ def test_choosing_a_displayed_number_copies_that_candidate(tmp_path, torrent_b):
     (src / "good.bin").write_bytes(good)
     (src / "bad.bin").write_bytes(b"\0" * len(good))
     os.link(str(src / "bad.bin"), str(src / "bad-link.bin"))
+    destination = tmp_path / "aligned.bin"
+    destination.write_bytes(b"\1" * len(good))
 
     def choose(answer):
-        return run(str(tmp_path / "test.torrent"), str(src), "-o", str(tmp_path / "out"), answers=answer + "\n")
+        return run(str(tmp_path / "test.torrent"), str(tmp_path), "-o", str(tmp_path), answers=answer + "\n")
 
-    shown = re.findall(r"^ (\d+) (.+) \[\d+ of \d+\]", choose("S").stdout, re.MULTILINE)
+    listing = choose("S").stdout
+    assert f" * {destination} [" in listing
+    shown = re.findall(r"^ (\d+) (.+) \[\d+ of \d+\]", listing, re.MULTILINE)
     assert len(shown) == 2
 
     for number, path in shown:
         result = choose(number)
         assert result.returncode == 0, result.stderr
-        assert filecmp.cmp(path, str(tmp_path / "out" / "aligned.bin"), shallow=False), number
+        assert filecmp.cmp(path, str(destination), shallow=False), number
 
 
 def test_sub_piece_file_is_recovered(complete_source):
@@ -143,3 +147,47 @@ def test_many_small_files_of_one_size_are_told_apart(tmp_path):
 def test_zero_length_file_is_created(complete_source):
     _recover(complete_source)
     assert (complete_source / "out" / "gauntlet" / "empty.dat").exists()
+
+
+@pytest.mark.parametrize(
+    ("name", "path"),
+    [
+        ("t", ("..", "..", "escaped.bin")),
+        ("t", ("../../escaped.bin",)),
+        ("t", ("{root}/escaped.bin",)),
+        ("../escaped", ("a.bin",)),
+        ("../escaped.bin", None),
+    ],
+    ids=["parent-components", "slash-in-component", "absolute", "parent-in-name", "single-file-name"],
+)
+def test_hostile_paths_cannot_write_outside_the_output_directory(tmp_path, name, path):
+    if path is not None:
+        path = tuple(part.format(root=tmp_path) for part in path)
+    torrent, stream, _contents = fixtures.make_torrent(name, [(path, 4096)], 1024)
+    (tmp_path / "test.torrent").write_bytes(torrent)
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "data.bin").write_bytes(stream)
+    out = tmp_path / "out"
+    (out / "t").mkdir(parents=True)
+
+    def outside():
+        return {p for p in tmp_path.rglob("*") if out not in p.parents}
+
+    before = outside()
+    result = run(str(tmp_path / "test.torrent"), str(tmp_path / "src"), "-o", str(out), "-ss", "--minsize", "0")
+
+    assert outside() == before
+    assert result.returncode == 0, result.stderr
+    assert "Skipping unsafe path" in result.stdout
+
+
+def test_a_harmless_slash_in_a_file_name_is_recovered(tmp_path):
+    torrent, stream, _contents = fixtures.make_torrent("t", [(("AC/DC.mp3",), 4096)], 1024)
+    (tmp_path / "test.torrent").write_bytes(torrent)
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "data.bin").write_bytes(stream)
+    out = tmp_path / "out"
+
+    run(str(tmp_path / "test.torrent"), str(tmp_path / "src"), "-o", str(out), "-ss", "--minsize", "0")
+
+    assert (out / "t" / "AC" / "DC.mp3").read_bytes() == stream

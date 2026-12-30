@@ -72,9 +72,6 @@ These are inherited from the original implementation and are tracked as
 - **Merged output is never verified after writing**, so a bad result would still report success.
   Force a recheck in your torrent client.
   ([#4](https://github.com/kanya-approve/torram-ng/issues/4))
-- **Paths in the torrent are not sanitized.** A malicious `.torrent` can write outside the output
-  directory, so only use ones you trust.
-  ([#7](https://github.com/kanya-approve/torram-ng/issues/7))
 - **`--minsize` defaults to 1 MiB**, so small-file torrents recover nothing unless you pass
   `--minsize 0`. ([#14](https://github.com/kanya-approve/torram-ng/issues/14))
   Pieces shared with an excluded file cannot be verified either.

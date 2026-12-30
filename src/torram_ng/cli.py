@@ -3,6 +3,7 @@ import hashlib
 import io
 import itertools
 import os
+import pathlib
 import re
 import shutil
 import stat
@@ -257,6 +258,11 @@ def guess_file(file_info, file_idx, files, pieces, piece_length, torrent_files, 
     else:
         file_name = file_info['name']
 
+    relative_path = pathlib.PurePath(basedir, file_name)
+    if relative_path.anchor or '..' in relative_path.parts:
+        print("Skipping unsafe path: %r" % (str(relative_path),))
+        return
+
     file_length = file_info['length']
     destination_path = os.path.join(save_path, basedir, file_name)
 
@@ -289,7 +295,7 @@ def guess_file(file_info, file_idx, files, pieces, piece_length, torrent_files, 
                 number_to_show = ' * '
                 file_info.isOriginal = True
             else:
-                number_to_show = ' ' + str(len(file_infos)) + ' '
+                number_to_show = ' ' + str(len(file_infos)) + ' ' if file in uniq_filenames else ' - '
             if file in uniq_filenames:
                 first_piece = file_start // piece_length
                 pieces.seek(first_piece * 20)
@@ -330,7 +336,7 @@ def guess_file(file_info, file_idx, files, pieces, piece_length, torrent_files, 
                 pattern = ' [{0} of {1}] ({2})'
                 print(fmt.format(pattern.format(num_of_successes, num_of_checks, result_message), color_code))
             else:
-                sys.stdout.write(fmt.format(' - ', 'BLACK0', 'BOLD') + str(file) + " hardlink -> skipped\n")
+                sys.stdout.write(fmt.format(number_to_show, 'BLACK0', 'BOLD') + str(file) + " hardlink -> skipped\n")
 
         suggestion = suggest_method(file_infos)
         while True:

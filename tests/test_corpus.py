@@ -14,23 +14,6 @@ from torram_ng.cli import get_chunk
 
 CORPUS = pathlib.Path(__file__).parent / "data" / "libtorrent"
 
-# Torrents that decode cleanly but whose declared paths escape the output
-# directory. Enumerated explicitly so a change in the vendored corpus is noticed.
-# backslash_path.torrent is deliberately absent: on POSIX a backslash is an
-# ordinary filename character, so it resolves inside the output directory. It is
-# an escape only on Windows, which is out of scope until that platform is tested.
-ESCAPING = [
-    "absolute_filename.torrent",
-    "hidden_parent_path.torrent",
-    "invalid_directory_name.torrent",
-    "invalid_filename2.torrent",
-    "parent_path.torrent",
-    "slash_path.torrent",
-    "slash_path2.torrent",
-    "slash_path3.torrent",
-    "symlink_filtered_path.torrent",
-]
-
 # Torrents that decode but crash the file/size handling with an unhandled
 # KeyError or TypeError rather than a diagnosable error. invalid_file_size
 # declares a length of [45] -- a list -- so it only breaks once the size is used.
@@ -46,14 +29,6 @@ CRASHING = [
 
 def _decode(name):
     return bencode.bdecode((CORPUS / name).read_bytes())["info"]
-
-
-def _destinations(info, output_root):
-    """Reproduce how the tool builds an output path for each file."""
-    base = info["name"]
-    if "files" not in info:
-        return [os.path.join(output_root, base)]
-    return [os.path.join(output_root, base, os.path.join(*f["path"])) for f in info["files"]]
 
 
 def _parsable():
@@ -73,25 +48,6 @@ PARSABLE = _parsable()
 
 def test_the_corpus_is_present():
     assert len(list(CORPUS.glob("*.torrent"))) == 100
-
-
-@pytest.mark.parametrize("name", ESCAPING)
-@pytest.mark.xfail(
-    strict=True,
-    reason="torrent paths are joined without sanitization -- issue #7",
-)
-def test_declared_paths_cannot_escape_the_output_directory(name, tmp_path):
-    """A .torrent is untrusted input. No declared path may resolve outside the
-    directory the user chose.
-
-    ``os.path.join`` discards everything before an absolute component, so a path
-    of ``/foobar`` yields ``/foobar`` regardless of the output directory, and
-    ``../../bar`` climbs out of it.
-    """
-    root = str(tmp_path)
-    for dest in _destinations(_decode(name), root):
-        resolved = os.path.realpath(dest)
-        assert resolved.startswith(os.path.realpath(root) + os.sep), dest
 
 
 @pytest.mark.parametrize("name", CRASHING)
