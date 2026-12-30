@@ -248,7 +248,7 @@ def ensure_dir_exists(f):
         os.makedirs(d)
 
 
-def guess_file(file_info, file_idx, files, pieces, piece_length, torrent_files, basedir):
+def guess_file(file_info, file_idx, files, pieces, piece_length, torrent_files, basedir, spanning_piece):
     global args
     global fmt
     global save_path
@@ -283,9 +283,7 @@ def guess_file(file_info, file_idx, files, pieces, piece_length, torrent_files, 
         file_end = file_start + file_length
         total_length = sum(f['length'] for f in torrent_files)
 
-        @functools.lru_cache(maxsize=2)     # a file shares at most its first and last piece
-        def spanning_piece(hash, piece_start, length):
-            return find_spanning_piece(hash, piece_start, length, files, torrent_files)
+        num_of_candidates = sum(len(candidates) for candidates in files.values())
 
         for file in files[file_length]:
             file_info = FileInfo()
@@ -318,7 +316,7 @@ def guess_file(file_info, file_idx, files, pieces, piece_length, torrent_files, 
                     elif (start, end) == (piece_start, piece_end):
                         hash_result = check_file_chunk(hash, offset, length, file)
                     else:
-                        piece = spanning_piece(hash, piece_start, piece_end - piece_start)
+                        piece = spanning_piece(hash, piece_start, piece_end - piece_start, num_of_candidates)
                         hash_result = piece is not None and \
                             piece[start - piece_start:end - piece_start] == read_chunk(file, offset, length)
 
@@ -406,14 +404,21 @@ def run():
     print('Searching for file pretenders...')
     files = get_possible_files(os.path.expanduser(args.root), sizes)
 
+    torrent_files = info.get('files', [info])
+
+    # num_of_candidates is only a cache key: guess_file can add candidates, which may complete a piece
+    @functools.lru_cache(maxsize=2)     # a file shares at most its first and last piece
+    def spanning_piece(hash, offset, length, num_of_candidates):
+        return find_spanning_piece(hash, offset, length, files, torrent_files)
+
     # Check files one by one
     if 'files' in info:
         file_idx = 0
         for f in info['files']:
-            guess_file(f, file_idx, files, pieces, info['piece length'], info['files'], info['name'])
+            guess_file(f, file_idx, files, pieces, info['piece length'], torrent_files, info['name'], spanning_piece)
             file_idx += 1
     else:
-        guess_file(info, 0, files, pieces, info['piece length'], [info], '')
+        guess_file(info, 0, files, pieces, info['piece length'], torrent_files, '', spanning_piece)
 
 
 def main(argv=None):

@@ -126,18 +126,25 @@ def test_complete_source_verifies_every_piece(complete_source):
     assert all(good == total for good, total in rates), rates
 
 
+def _small_files(tmp_path, count, size=10, piece_length=1024):
+    paths = [(f"{i}.txt",) for i in range(count)]
+    torrent, _stream, contents = fixtures.make_torrent("small", [(path, size) for path in paths], piece_length)
+    (tmp_path / "test.torrent").write_bytes(torrent)
+    return paths, contents
+
+
+def _assert_recovered(tmp_path, contents):
+    for path, content in contents.items():
+        assert (tmp_path / "out" / "small").joinpath(*path).read_bytes() == content, path
+
+
 def test_many_small_files_of_one_size_are_told_apart(tmp_path):
     """With a damaged second copy, trying every combination would take 40**20 hashes."""
-    paths = [(f"{i}.txt",) for i in range(20)]
-    torrent, _stream, contents = fixtures.make_torrent("small", [(path, 10) for path in paths], 1024)
-    (tmp_path / "test.torrent").write_bytes(torrent)
+    paths, contents = _small_files(tmp_path, 20)
     fixtures.write_tree(tmp_path / "src" / "good", contents)
     fixtures.write_tree(tmp_path / "src" / "damaged", contents, {path: [(i % 10, 1)] for i, path in enumerate(paths)})
-
     _recover(tmp_path)
-
-    for path in paths:
-        assert (tmp_path / "out" / "small").joinpath(*path).read_bytes() == contents[path]
+    _assert_recovered(tmp_path, contents)
 
 
 @pytest.mark.xfail(
@@ -191,3 +198,43 @@ def test_a_harmless_slash_in_a_file_name_is_recovered(tmp_path):
     run(str(tmp_path / "test.torrent"), str(tmp_path / "src"), "-o", str(out), "-ss", "--minsize", "0")
 
     assert (out / "t" / "AC" / "DC.mp3").read_bytes() == stream
+
+
+def test_renamed_files_sharing_a_piece_are_recovered(tmp_path):
+    _paths, contents = _small_files(tmp_path, 3)
+    fixtures.write_tree(tmp_path / "src", {("renamed-" + path[0],): data for path, data in contents.items()})
+    _recover(tmp_path)
+    _assert_recovered(tmp_path, contents)
+
+
+def test_a_piece_is_mixed_from_two_damaged_copies(tmp_path):
+    paths, contents = _small_files(tmp_path, 8)
+    fixtures.write_tree(tmp_path / "src" / "a", contents, {path: [(0, 10)] for path in paths[::2]})
+    fixtures.write_tree(tmp_path / "src" / "b", contents, {path: [(0, 10)] for path in paths[1::2]})
+    _recover(tmp_path)
+    _assert_recovered(tmp_path, contents)
+
+
+def test_an_unrecoverable_shared_piece_is_searched_once(tmp_path):
+    """Searching again for each of the 100 files runs past the timeout."""
+    paths, contents = _small_files(tmp_path, 100, 10000, 1024 * 1024)
+    fixtures.write_tree(tmp_path / "src", contents, {paths[0]: [(0, 10)]})
+    assert _recover(tmp_path).returncode == 0
+
+
+def test_a_file_with_extra_data_is_replaced(tmp_path):
+    paths, contents = _small_files(tmp_path, 2)
+    fixtures.write_tree(tmp_path / "src", contents)
+    fixtures.write_tree(tmp_path / "out" / "small", {paths[1]: contents[paths[1]] + b"extra"})
+    _recover(tmp_path)
+    _assert_recovered(tmp_path, contents)
+
+
+def test_a_candidate_found_later_can_complete_a_shared_piece(tmp_path):
+    a, b = ("a.bin",), ("b.bin",)
+    torrent, _stream, contents = fixtures.make_torrent("small", [(a, 1500), (b, 2000)], 1024)
+    (tmp_path / "test.torrent").write_bytes(torrent)
+    fixtures.write_tree(tmp_path / "src", contents, {b: [(0, 100)]})
+    fixtures.write_tree(tmp_path / "out" / "small", {b: contents[b][:600]})
+    _recover(tmp_path)
+    assert (tmp_path / "out" / "small" / "b.bin").read_bytes() == contents[b]
