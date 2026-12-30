@@ -299,6 +299,8 @@ def guess_file(file_info, file_idx, files, pieces, piece_length, torrent_files, 
 
     file_length = file_info['length']
     destination_path = os.path.join(save_path, basedir, file_name)
+    output_path = destination_path + args.file_ext
+    existing_paths = (destination_path, output_path)
 
     if file_length in files:
         print("Processing file: " + fmt.format(str(file_name), 'BLUE', 'BOLD'))
@@ -306,8 +308,7 @@ def guess_file(file_info, file_idx, files, pieces, piece_length, torrent_files, 
 
         add_incomplete_file_with_different_size(destination_path, files[file_length])
 
-        if args.autoskip and len(files[file_length]) < 2 and \
-                max(file.startswith(destination_path) for file in files[file_length]):
+        if args.autoskip and len(files[file_length]) == 1 and files[file_length][0] in existing_paths:
             print("Only one file found. Thus, skipping...")
             return
 
@@ -320,7 +321,7 @@ def guess_file(file_info, file_idx, files, pieces, piece_length, torrent_files, 
         num_of_candidates = sum(len(candidates) for candidates in files.values())
 
         def search_order(file):
-            if file.startswith(destination_path):
+            if file in existing_paths:
                 return 0
             if file.endswith(os.sep + file_name):
                 return 1
@@ -330,7 +331,7 @@ def guess_file(file_info, file_idx, files, pieces, piece_length, torrent_files, 
             file_info = FileInfo()
             file_info.path = file
 
-            if file.startswith(destination_path):
+            if file in existing_paths:
                 number_to_show = ' * '
                 file_info.isOriginal = True
             else:
@@ -391,12 +392,12 @@ def guess_file(file_info, file_idx, files, pieces, piece_length, torrent_files, 
                 chosen = file_infos[int(user_input)]
                 print('Copying:', destination_path, chosen.path)
                 ensure_dir_exists(destination_path)
-                construct_file([chosen], file_length, destination_path + args.file_ext, fallback=chosen)
+                construct_file([chosen], file_length, output_path, fallback=chosen)
                 break
             elif user_input.upper() == 'M':
                 print('Creating mixed file from multiple sources')
                 ensure_dir_exists(destination_path)
-                construct_file(file_infos, file_length, destination_path + args.file_ext)
+                construct_file(file_infos, file_length, output_path)
                 break
             elif user_input.upper() == 'S':
                 print('Skipping...')

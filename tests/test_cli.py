@@ -274,3 +274,11 @@ def test_a_perfect_destination_is_kept_without_checking_other_files(tmp_path):
     result = run(str(tmp_path / "test.torrent"), str(tmp_path / "src"), "-o", str(tmp_path / "src" / "out"), "-ss")
     assert result.stdout.count("[2 of 2]") == 5
     assert result.stdout.count("Skipping...") == 5
+
+
+def test_a_finished_file_is_not_copied_again_with_a_file_extension(tmp_path):
+    _paths, contents = _small_files(tmp_path, 2, 2048)
+    fixtures.write_tree(tmp_path / "src", contents)
+    fixtures.write_tree(tmp_path / "out" / "small", contents)
+    run(str(tmp_path / "test.torrent"), str(tmp_path), "-o", str(tmp_path / "out"), "-ss", "--fileext", ".!qB")
+    assert not list((tmp_path / "out").rglob("*.!qB"))

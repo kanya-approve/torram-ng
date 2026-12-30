@@ -107,3 +107,13 @@ def test_a_piece_with_no_good_copy_keeps_the_destinations_bytes(recover):
         f.write(b"\1" * PIECE)
     start()
     assert destination.read_bytes() == content[: 7 * PIECE] + b"\1" * PIECE
+
+
+@pytest.mark.parametrize("copies", [{}, {"destination": [2]}, {"destination": [2], "x": []}])
+def test_a_good_backup_next_to_the_destination_is_used(recover, copies):
+    setup, start, destination = recover
+    content = setup(**copies)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.with_name("a.bin.bak").write_bytes(content)
+    start()
+    assert destination.read_bytes() == content
