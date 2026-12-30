@@ -372,17 +372,31 @@ def test_a_too_short_output_helps_recover_the_file_before_it(tmp_path):
     _assert_recovered(tmp_path, contents)
 
 
-def test_typing_the_number_of_a_shorter_file_leaves_nothing_of_the_old_one(tmp_path):
+@pytest.mark.parametrize("size", [1500, 2500], ids=["shorter", "longer"])
+@pytest.mark.parametrize("output_exists", [True, False])
+def test_typing_a_number_copies_that_whole_file(tmp_path, size, output_exists):
     a = ("a.bin",)
     torrent, _stream, contents = fixtures.make_torrent("small", [(a, 2048)], 1024)
     (tmp_path / "test.torrent").write_bytes(torrent)
     out = tmp_path / "out" / "small"
-    fixtures.write_tree(tmp_path / "src", contents)
-    fixtures.write_tree(out, {a: b"\1" * 2048, ("a.bin.bak",): contents[a][:1500]})
-    options = [str(tmp_path / "test.torrent"), str(tmp_path / "src"), "-o", str(tmp_path / "out")]
-    fixtures.write_tree(tmp_path / "src", contents, {a: [(0, 1)]})
+    chosen = (contents[a] + b"\2" * 500)[:size]
+    fixtures.write_tree(out, {("a.bin.bak",): chosen})
+    if output_exists:
+        fixtures.write_tree(out, {a: b"\1" * 2048})
+    options = [str(tmp_path / "test.torrent"), str(out), "-o", str(tmp_path / "out")]
     listing = run(*options, answers="S\n").stdout
     number = re.search(r"^ (\d+) .*a\.bin\.bak ", listing, re.MULTILINE).group(1)
     result = run(*options, answers=number + "\n")
     assert result.returncode == 0, result.stderr
-    assert (out / "a.bin").read_bytes() == contents[a][:1500]
+    assert (out / "a.bin").read_bytes() == chosen
+
+
+def test_typing_the_number_of_the_output_itself_changes_nothing(tmp_path):
+    a = ("a.bin",)
+    torrent, _stream, contents = fixtures.make_torrent("small", [(a, 2048)], 1024)
+    (tmp_path / "test.torrent").write_bytes(torrent)
+    out = tmp_path / "out" / "small"
+    fixtures.write_tree(out, {a: contents[a] + b"extra"})
+    result = run(str(tmp_path / "test.torrent"), str(out), "-o", str(tmp_path / "out"), answers="0\n")
+    assert result.returncode == 0, result.stderr
+    assert (out / "a.bin").read_bytes() == contents[a] + b"extra"

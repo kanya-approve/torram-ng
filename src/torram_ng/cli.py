@@ -257,7 +257,7 @@ def find_spanning_piece(hash, offset, length, files, torrent_files, pieces, piec
     return None
 
 
-def construct_file(file_infos, file_length, dest_filename, exact_copy=False):
+def construct_file(file_infos, file_length, dest_filename):
     best = max(file_infos, key=lambda fi: fi.num_of_good_chunks)
     is_new = not os.path.exists(dest_filename)
     if is_new:
@@ -272,13 +272,13 @@ def construct_file(file_infos, file_length, dest_filename, exact_copy=False):
             existing = f.read(length)
             is_verified = source.chunks[chunk_idx]
             is_empty = not existing.strip(b'\0')
-            if not (is_verified or is_empty or exact_copy):
+            if not (is_verified or is_empty):
                 continue
             chunk = read_chunk(source.path, offset, length)
             if existing != chunk:
                 f.seek(offset)
                 f.write(chunk)
-        f.truncate(min(file_length, os.path.getsize(best.path)) if exact_copy else file_length)
+        f.truncate(file_length)
 
 
 def ensure_dir_exists(f):
@@ -402,7 +402,10 @@ def guess_file(file_info, file_idx, files, pieces, piece_length, torrent_files, 
                 chosen = file_infos[int(user_input)]
                 print('Copying:', destination_path, chosen.path)
                 ensure_dir_exists(destination_path)
-                construct_file([chosen], file_length, output_path, exact_copy=is_typed)
+                if not is_typed:
+                    construct_file([chosen], file_length, output_path)
+                elif not (output_existed and os.path.samefile(chosen.path, output_path)):
+                    shutil.copyfile(chosen.path, output_path)
                 break
             elif user_input.upper() == 'M':
                 print('Creating mixed file from multiple sources')
