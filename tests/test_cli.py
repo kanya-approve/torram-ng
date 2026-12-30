@@ -340,6 +340,28 @@ def test_a_broken_link_or_folder_named_like_the_output_is_ignored(tmp_path, make
     _assert_recovered(tmp_path, contents)
 
 
+@pytest.mark.parametrize("extension", ["", ".!qB"])
+def test_a_too_short_output_is_found_when_no_file_has_the_right_size(tmp_path, extension):
+    a, b = ("a.bin",), ("b.bin",)
+    torrent, _stream, contents = fixtures.make_torrent("small", [(a, 500), (b, 1548)], 1024)
+    (tmp_path / "test.torrent").write_bytes(torrent)
+    fixtures.write_tree(tmp_path / "src", {a: contents[a]})
+    out = tmp_path / "out" / "small"
+    fixtures.write_tree(out, {("b.bin" + extension,): contents[b][:524]})
+    options = ["-o", str(tmp_path / "out"), "-ss", "--fileext", extension]
+    result = run(str(tmp_path / "test.torrent"), str(tmp_path / "src"), *options)
+    assert result.returncode == 0, result.stderr
+    assert (out / ("a.bin" + extension)).read_bytes() == contents[a]
+
+
+def test_too_short_outputs_respect_the_minimum_size(tmp_path):
+    paths, contents = _small_files(tmp_path, 1, 2048)
+    fixtures.write_tree(tmp_path / "out" / "small", {paths[0]: contents[paths[0]][:1500]})
+    result = run(str(tmp_path / "test.torrent"), str(tmp_path), "-o", str(tmp_path / "out"), "--minsize", "4096")
+    assert result.returncode == 0, result.stderr
+    assert "Processing file" not in result.stdout
+
+
 def test_a_too_short_output_helps_recover_the_file_before_it(tmp_path):
     a, b = ("a.bin",), ("b.bin",)
     torrent, _stream, contents = fixtures.make_torrent("small", [(a, 500), (b, 1548)], 1024)

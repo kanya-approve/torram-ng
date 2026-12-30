@@ -428,11 +428,12 @@ def guess_file(file_info, file_idx, files, pieces, piece_length, torrent_files, 
 
 
 def add_incomplete_file_with_different_size(filepath, list):
-    if os.path.exists(filepath):
-        for filename in os.listdir(os.path.dirname(filepath)):
-            curr_filepath = os.path.join(os.path.dirname(filepath), filename)
-            if curr_filepath.startswith(filepath) and os.path.isfile(curr_filepath):
-                if curr_filepath not in list:
+    directory, name = os.path.split(filepath)
+    if os.path.isdir(directory):
+        for filename in os.listdir(directory):
+            if filename.startswith(name):
+                curr_filepath = os.path.join(directory, filename)
+                if os.path.isfile(curr_filepath) and curr_filepath not in list:
                     list.append(curr_filepath)
 
 
@@ -467,8 +468,11 @@ def run():
     basedir = info['name'] if 'files' in info else ''
     for f in torrent_files:
         relative_path = os.path.join(basedir, get_file_name(f))
-        if f['length'] in files and not is_unsafe_path(relative_path):
-            add_incomplete_file_with_different_size(os.path.join(save_path, relative_path), files[f['length']])
+        if f['length'] in sizes and not is_unsafe_path(relative_path):
+            candidates = files.get(f['length'], [])
+            add_incomplete_file_with_different_size(os.path.join(save_path, relative_path), candidates)
+            if candidates:
+                files[f['length']] = candidates
 
     # Files sharing a piece reuse one search
     @functools.lru_cache(maxsize=2)
