@@ -240,11 +240,11 @@ def test_a_candidate_found_later_can_complete_a_shared_piece(tmp_path):
     assert (tmp_path / "out" / "small" / "b.bin").read_bytes() == contents[b]
 
 
-def test_files_are_created_in_the_current_directory_by_default(tmp_path, monkeypatch):
+def test_small_files_are_created_in_the_current_directory_by_default(tmp_path, monkeypatch):
     _paths, contents = _small_files(tmp_path, 2)
     fixtures.write_tree(tmp_path / "src", contents)
     (tmp_path / "out").mkdir()
     monkeypatch.chdir(tmp_path / "out")
-    result = run(str(tmp_path / "test.torrent"), str(tmp_path / "src"), "-ss", "--minsize", "0")
+    result = run(str(tmp_path / "test.torrent"), str(tmp_path / "src"), "-ss")
     assert result.returncode == 0, result.stderr
     _assert_recovered(tmp_path, contents)

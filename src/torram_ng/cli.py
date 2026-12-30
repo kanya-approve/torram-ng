@@ -16,7 +16,7 @@ from torram_ng import __version__ as VERSION
 DELUGE_DIR = '~/.config/deluge/state'
 QBITTORRENT_RESUME_CONF = '~/.config/qBittorrent/qBittorrent-resume.conf'
 FILES_DIR = '~'
-MINIMUM_FILESIZE_TO_SEARCH = 1024 * 1024
+MINIMUM_FILESIZE_TO_SEARCH = 0
 MAX_PIECE_COMBINATIONS = 1000
 
 

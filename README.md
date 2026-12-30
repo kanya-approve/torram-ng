@@ -43,7 +43,7 @@ torram-ng [-h] [--symlink] [--minsize MINSIZE] [-v] [-o OUTPUT_DIR] [-a]
 | `torrentFile` | the `.torrent` to analyze |
 | `root` | directory to search recursively for candidate files |
 | `-o`, `--output_dir` | where to create recovered files (default: the current directory) |
-| `--minsize` | smallest file size to consider, in bytes. Defaults to 1 MiB, which silently excludes smaller files — pass `--minsize 0` |
+| `--minsize` | ignore files of this many bytes or fewer (default: 0). Pieces shared with an ignored file cannot be verified |
 | `-s`, `--autoskip` | skip prompting when there is only one option; `-ss` automates further |
 | `-v`, `--verbose` | repeat for more detail (`-vv`, `-vvv`) |
 | `-c`, `--use_color` | ANSI colour output |
@@ -52,7 +52,7 @@ torram-ng [-h] [--symlink] [--minsize MINSIZE] [-v] [-o OUTPUT_DIR] [-a]
 Example — scan two drives and rebuild into `./recovered`:
 
 ```sh
-torram-ng show.torrent /mnt/disk1 -o ./recovered --minsize 0 -ss
+torram-ng show.torrent /mnt/disk1 -o ./recovered -ss
 ```
 
 After recovery, run a **force recheck** in your torrent client so it notices the files changed.
@@ -72,9 +72,6 @@ These are inherited from the original implementation and are tracked as
 - **Merged output is never verified after writing**, so a bad result would still report success.
   Force a recheck in your torrent client.
   ([#4](https://github.com/kanya-approve/torram-ng/issues/4))
-- **`--minsize` defaults to 1 MiB**, so small-file torrents recover nothing unless you pass
-  `--minsize 0`. ([#14](https://github.com/kanya-approve/torram-ng/issues/14))
-  Pieces shared with an excluded file cannot be verified either.
 - **Zero-length files are not created.** ([#11](https://github.com/kanya-approve/torram-ng/issues/11))
 - **`--symlink` does nothing** — it is parsed but never implemented.
   ([#17](https://github.com/kanya-approve/torram-ng/issues/17))
