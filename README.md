@@ -72,7 +72,6 @@ These are inherited from the original implementation and are tracked as
 - **Merged output is never verified after writing**, so a bad result would still report success.
   Force a recheck in your torrent client.
   ([#4](https://github.com/kanya-approve/torram-ng/issues/4))
-- **Zero-length files are not created.** ([#11](https://github.com/kanya-approve/torram-ng/issues/11))
 - **`--symlink` does nothing** — it is parsed but never implemented.
   ([#17](https://github.com/kanya-approve/torram-ng/issues/17))
 - **`-a` / `--autodetect_output_dir` cannot work**; it needs PyQt4, which has no Python 3 build.

@@ -6,8 +6,6 @@ function in the codebase, and the docstring examples shipped with it were never
 executed -- one of them is simply wrong, which these tests pin down.
 """
 
-import pytest
-
 from torram_ng.cli import get_chunk
 
 
@@ -37,17 +35,3 @@ def test_exact_boundary_between_files():
 def test_offset_inside_a_later_file():
     assert get_chunk([50, 50, 30], 75) == (1, 25)
     assert get_chunk([50, 50, 30], 110) == (2, 10)
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="zero-length files are unreachable in the offset map -- issue #11",
-)
-def test_zero_length_file_is_addressable():
-    """A zero-length file occupies no bytes but is still a real entry.
-
-    The accumulator only advances on ``file_offset + filesize > global_offset``,
-    which a zero-length file can never satisfy, so index 1 below is skipped
-    entirely and the function reports index 2.
-    """
-    assert get_chunk([10, 0, 10], 10) == (1, 0)

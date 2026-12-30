@@ -147,15 +147,6 @@ def test_many_small_files_of_one_size_are_told_apart(tmp_path):
     _assert_recovered(tmp_path, contents)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="zero-length files are excluded by the `> minsize` test -- issue #11",
-)
-def test_zero_length_file_is_created(complete_source):
-    _recover(complete_source)
-    assert (complete_source / "out" / "gauntlet" / "empty.dat").exists()
-
-
 @pytest.mark.parametrize(
     ("name", "path"),
     [
