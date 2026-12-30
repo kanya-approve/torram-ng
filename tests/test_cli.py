@@ -299,3 +299,31 @@ def test_a_shared_piece_is_searched_again_after_a_repair(tmp_path, monkeypatch):
 
     assert (out / "small" / "a.bin").read_bytes() == contents[a]
     assert "[2 of 2]" in result.stdout.split("Processing file: b.bin")[1]
+
+
+@pytest.mark.parametrize(
+    ("existing_end", "options", "answers", "is_kept"),
+    [
+        (b"\1" * 500, ["-ss"], "", True),
+        (b"\1" * 500, [], "\n", True),
+        (b"\1" * 500, [], "1\n", False),
+        (bytes(500), ["-ss"], "", False),
+        (b"", ["-ss"], "", False),
+    ],
+    ids=["automatic", "accepted-suggestion", "typed-number", "zeros", "too-short"],
+)
+def test_existing_data_that_cannot_be_checked(tmp_path, existing_end, options, answers, is_kept):
+    """b.bin is missing, so the last 500 bytes of a.bin share a piece that cannot be checked."""
+    a = ("a.bin",)
+    torrent, _stream, contents = fixtures.make_torrent("small", [(a, 2548), (("b.bin",), 2000)], 1024)
+    (tmp_path / "test.torrent").write_bytes(torrent)
+    out = tmp_path / "src" / "out"
+    fixtures.write_tree(out / "small", {a: bytes(1024) + contents[a][1024:2048] + existing_end})
+    fixtures.write_tree(tmp_path / "src" / "copy", {a: contents[a]})
+
+    result = run(str(tmp_path / "test.torrent"), str(tmp_path / "src"), "-o", str(out), *options, answers=answers)
+
+    assert result.returncode == 0, result.stderr
+    assert (out / "small" / "a.bin").read_bytes() == contents[a][:2048] + (
+        existing_end if is_kept else contents[a][2048:]
+    )

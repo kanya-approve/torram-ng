@@ -257,20 +257,25 @@ def find_spanning_piece(hash, offset, length, files, torrent_files, pieces, piec
     return None
 
 
-def construct_file(file_infos, file_length, dest_filename, fallback=None):
-    copied = None
-    if not os.path.exists(dest_filename):
-        copied = max(file_infos, key=lambda fi: fi.num_of_good_chunks)
-        shutil.copyfile(copied.path, dest_filename)
+def construct_file(file_infos, file_length, dest_filename, exact_copy=False):
+    best = max(file_infos, key=lambda fi: fi.num_of_good_chunks)
+    is_new = not os.path.exists(dest_filename)
+    if is_new:
+        shutil.copyfile(best.path, dest_filename)
 
     with open(dest_filename, 'r+b') as f:
-        for chunk_idx, (offset, length) in enumerate(file_infos[0].ranges):
-            source = next((fi for fi in file_infos if fi.chunks[chunk_idx]), fallback)
-            if source is None or source is copied:
+        for chunk_idx, (offset, length) in enumerate(best.ranges):
+            source = next((fi for fi in file_infos if fi.chunks[chunk_idx]), best)
+            if is_new and source is best:
+                continue
+            f.seek(offset)
+            existing = f.read(length)
+            is_verified = source.chunks[chunk_idx]
+            is_empty = not existing.strip(b'\0')
+            if not (is_verified or is_empty or exact_copy):
                 continue
             chunk = read_chunk(source.path, offset, length)
-            f.seek(offset)
-            if f.read(length) != chunk:
+            if existing != chunk:
                 f.seek(offset)
                 f.write(chunk)
         f.truncate(file_length)
@@ -387,13 +392,14 @@ def guess_file(file_info, file_idx, files, pieces, piece_length, torrent_files, 
             if args.autoskip < 2 and not (suggestion == 'S' and args.autoskip > 0):
                 user_input = input(fmt.format('Choose file number or [S]kip/co[M]bine/[A]uto [<N>/S/M/A] ({0}) '.format(suggestion), 'INVERT'))
 
-            if user_input == '':
+            is_typed = user_input != ''
+            if not is_typed:
                 user_input = suggestion
             if re.match('^[0-9]+$', user_input):
                 chosen = file_infos[int(user_input)]
                 print('Copying:', destination_path, chosen.path)
                 ensure_dir_exists(destination_path)
-                construct_file([chosen], file_length, output_path, fallback=chosen)
+                construct_file([chosen], file_length, output_path, exact_copy=is_typed)
                 break
             elif user_input.upper() == 'M':
                 print('Creating mixed file from multiple sources')
