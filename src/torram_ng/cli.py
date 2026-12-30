@@ -251,7 +251,7 @@ def guess_file(file_info, file_idx, files, pieces, piece_length, files_sizes_arr
 
         uniq_filenames = remove_hard_links(files[file_length])
 
-        for file_number, file in enumerate(files[file_length]):
+        for file in files[file_length]:
             file_info = FileInfo()
             file_info.path = file
 
@@ -259,7 +259,7 @@ def guess_file(file_info, file_idx, files, pieces, piece_length, files_sizes_arr
                 number_to_show = ' * '
                 file_info.isOriginal = True
             else:
-                number_to_show = ' ' + str(file_number) + ' '
+                number_to_show = ' ' + str(len(file_infos)) + ' ' if file in uniq_filenames else ' - '
             if file in uniq_filenames:
                 pieces.seek(0)
                 sys.stdout.write(fmt.format(number_to_show, 'BLACK0', 'BOLD') + str(file))

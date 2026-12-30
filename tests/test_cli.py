@@ -6,6 +6,7 @@ spin forever (issue #10), and a hanging test suite is worse than a failing one.
 
 import filecmp
 import os
+import re
 import subprocess
 import sys
 
@@ -17,13 +18,13 @@ from torram_ng import __version__
 TIMEOUT = 60
 
 
-def run(*argv):
+def run(*argv, answers=""):
     return subprocess.run(
         [sys.executable, "-m", "torram_ng.cli", *argv],
         capture_output=True,
         text=True,
         timeout=TIMEOUT,
-        stdin=subprocess.DEVNULL,
+        input=answers,
     )
 
 
@@ -84,6 +85,32 @@ def test_recovered_files_are_byte_identical(complete_source):
 def test_unicode_path_round_trips_through_recovery(complete_source):
     _recover(complete_source)
     assert (complete_source / "out" / "gauntlet" / "unicode-café-日本語.bin").exists()
+
+
+def test_choosing_a_displayed_number_copies_that_candidate(tmp_path, torrent_b):
+    torrent, _stream, contents = torrent_b
+    (tmp_path / "test.torrent").write_bytes(torrent)
+    good = contents[("aligned.bin",)]
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "good.bin").write_bytes(good)
+    (src / "bad.bin").write_bytes(b"\0" * len(good))
+    os.link(str(src / "bad.bin"), str(src / "bad-link.bin"))
+    destination = tmp_path / "aligned.bin"
+    destination.write_bytes(b"\1" * len(good))
+
+    def choose(answer):
+        return run(str(tmp_path / "test.torrent"), str(tmp_path), "-o", str(tmp_path), answers=answer + "\n")
+
+    listing = choose("S").stdout
+    assert f" * {destination} [" in listing
+    shown = re.findall(r"^ (\d+) (.+) \[\d+ of \d+\]", listing, re.MULTILINE)
+    assert len(shown) == 2
+
+    for number, path in shown:
+        result = choose(number)
+        assert result.returncode == 0, result.stderr
+        assert filecmp.cmp(path, str(destination), shallow=False), number
 
 
 @pytest.mark.xfail(
