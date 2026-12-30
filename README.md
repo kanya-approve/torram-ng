@@ -85,9 +85,8 @@ These are inherited from the original implementation and are tracked as
   ([#21](https://github.com/kanya-approve/torram-ng/issues/21))
 - Only BitTorrent v1 is supported. v2 and hybrid torrents are untested.
 
-Recovered files go to the output directory; merging also builds each file in the system temp
-directory first. Existing files in the output directory can be overwritten, so keep your sources
-elsewhere.
+Recovered files go to the output directory. Files already there are repaired in place, writing only
+the parts that change. This also changes any hardlinks to them, so keep your sources elsewhere.
 
 ## Development
 

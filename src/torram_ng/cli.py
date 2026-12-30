@@ -8,7 +8,6 @@ import re
 import shutil
 import stat
 import sys
-import tempfile
 import bencode
 
 from torram_ng import __version__ as VERSION
@@ -216,30 +215,23 @@ def find_spanning_piece(hash, offset, length, files, torrent_files):
     return None
 
 
-def construct_file(file_infos, dest_filename):
-    # TODO: Get biggest file
-    max_num_of_good_chunks = max(fi.num_of_good_chunks for fi in file_infos)
-    biggest_file = next(fi for fi in file_infos if fi.num_of_good_chunks == max_num_of_good_chunks)
+def construct_file(file_infos, file_length, dest_filename, fallback=None):
+    copied = None
+    if not os.path.exists(dest_filename):
+        copied = max(file_infos, key=lambda fi: fi.num_of_good_chunks)
+        shutil.copyfile(copied.path, dest_filename)
 
-    f = tempfile.NamedTemporaryFile(mode='w+b', delete=False)
-    file_name = f.name
-    print("Temporary file:", file_name)
-    f.close()
-    print("Copy file: ", biggest_file.path)
-    shutil.copy(biggest_file.path, f.name)
-
-    if len(file_infos) > 1:
-        with open(file_name, 'r+b') as f:
-            for chunk_idx, chunks_merged in enumerate(zip(*[fi.chunks for fi in file_infos])):
-                for i, p in enumerate(chunks_merged):
-                    if p:
-                        offset, length = file_infos[i].ranges[chunk_idx]
-                        f.seek(offset)
-                        f.write(read_chunk(file_infos[i].path, offset, length))
-                        break
-
-    print("Move temporary file to ", dest_filename)
-    shutil.move(file_name, dest_filename)
+    with open(dest_filename, 'r+b') as f:
+        for chunk_idx, (offset, length) in enumerate(file_infos[0].ranges):
+            source = next((fi for fi in file_infos if fi.chunks[chunk_idx]), fallback)
+            if source is None or source is copied:
+                continue
+            chunk = read_chunk(source.path, offset, length)
+            f.seek(offset)
+            if f.read(length) != chunk:
+                f.seek(offset)
+                f.write(chunk)
+        f.truncate(file_length)
 
 
 def ensure_dir_exists(f):
@@ -345,15 +337,15 @@ def guess_file(file_info, file_idx, files, pieces, piece_length, torrent_files, 
             if user_input == '':
                 user_input = suggestion
             if re.match('^[0-9]+$', user_input):
-                src_path = file_infos[int(user_input)].path
-                print('Copying:', destination_path, src_path)
+                chosen = file_infos[int(user_input)]
+                print('Copying:', destination_path, chosen.path)
                 ensure_dir_exists(destination_path)
-                shutil.copyfile(src_path, destination_path + args.file_ext)
+                construct_file([chosen], file_length, destination_path + args.file_ext, fallback=chosen)
                 break
             elif user_input.upper() == 'M':
                 print('Creating mixed file from multiple sources')
                 ensure_dir_exists(destination_path)
-                construct_file(file_infos, destination_path + args.file_ext)
+                construct_file(file_infos, file_length, destination_path + args.file_ext)
                 break
             elif user_input.upper() == 'S':
                 print('Skipping...')
