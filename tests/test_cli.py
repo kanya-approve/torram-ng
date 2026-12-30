@@ -93,7 +93,7 @@ def test_choosing_a_displayed_number_copies_that_candidate(tmp_path, torrent_b):
     good = contents[("aligned.bin",)]
     src = tmp_path / "src"
     src.mkdir()
-    (src / "good.bin").write_bytes(good)
+    (src / "mostly-good.bin").write_bytes(b"\0" + good[1:])
     (src / "bad.bin").write_bytes(b"\0" * len(good))
     os.link(str(src / "bad.bin"), str(src / "bad-link.bin"))
     destination = tmp_path / "aligned.bin"
@@ -248,3 +248,29 @@ def test_a_broken_symlink_does_not_stop_recovery(tmp_path):
     result = _recover(tmp_path)
     assert result.returncode == 0, result.stderr
     _assert_recovered(tmp_path, contents)
+
+
+def test_a_perfect_file_with_the_right_name_is_the_only_one_checked(tmp_path):
+    paths, contents = _small_files(tmp_path, 5, 2048)
+    fixtures.write_tree(tmp_path / "src", contents)
+    result = _recover(tmp_path)
+    checked = re.findall(r"^ \d+ (.+) \[\d of 2\]", result.stdout, re.MULTILINE)
+    assert checked == [str(tmp_path / "src" / name) for (name,) in paths]
+    _assert_recovered(tmp_path, contents)
+
+
+def test_other_files_are_checked_when_the_right_name_is_damaged(tmp_path):
+    paths, contents = _small_files(tmp_path, 5, 2048)
+    fixtures.write_tree(tmp_path / "src", contents, {paths[0]: [(0, 10)]})
+    fixtures.write_tree(tmp_path / "src", {("renamed.txt",): contents[paths[0]]})
+    _recover(tmp_path)
+    _assert_recovered(tmp_path, contents)
+
+
+def test_a_perfect_destination_is_kept_without_checking_other_files(tmp_path):
+    _paths, contents = _small_files(tmp_path, 5, 2048)
+    fixtures.write_tree(tmp_path / "src", contents)
+    fixtures.write_tree(tmp_path / "src" / "out" / "small", contents)
+    result = run(str(tmp_path / "test.torrent"), str(tmp_path / "src"), "-o", str(tmp_path / "src" / "out"), "-ss")
+    assert result.stdout.count("[2 of 2]") == 5
+    assert result.stdout.count("Skipping...") == 5
