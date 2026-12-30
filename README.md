@@ -82,8 +82,9 @@ These are inherited from the original implementation and are tracked as
 - Only BitTorrent v1 is supported. v2 and hybrid torrents are untested.
 
 Files and folders are created in the directory you run `torram-ng` from, or in the one given with
-`-o`. Files already there are repaired in place, writing only the parts that change. This also changes
-any hardlinks to them, and follows symlinks to files outside that directory.
+`-o`. Files already there are repaired in place, writing only the parts that change. Parts that cannot
+be checked are left alone, unless they are missing or all zeros. Repairing a file also changes its
+hardlinks, and follows symlinks to files outside that directory.
 
 Don't let another program, such as a running torrent client, change these files or the ones being
 searched while `torram-ng` runs. It could then copy data that no longer matches what it checked.

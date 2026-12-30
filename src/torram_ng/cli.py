@@ -278,7 +278,7 @@ def construct_file(file_infos, file_length, dest_filename, exact_copy=False):
             if existing != chunk:
                 f.seek(offset)
                 f.write(chunk)
-        f.truncate(file_length)
+        f.truncate(min(file_length, os.path.getsize(best.path)) if exact_copy else file_length)
 
 
 def ensure_dir_exists(f):
@@ -287,19 +287,26 @@ def ensure_dir_exists(f):
         os.makedirs(d)
 
 
+def get_file_name(file_info):
+    if 'path' in file_info:
+        return os.path.join(*file_info['path'])
+    return file_info['name']
+
+
+def is_unsafe_path(relative_path):
+    path = pathlib.PurePath(relative_path)
+    return path.anchor or '..' in path.parts
+
+
 def guess_file(file_info, file_idx, files, pieces, piece_length, torrent_files, basedir, spanning_piece):
     global args
     global fmt
     global save_path
 
-    if 'path' in file_info:
-        file_name = os.path.join(*file_info['path'])
-    else:
-        file_name = file_info['name']
-
-    relative_path = pathlib.PurePath(basedir, file_name)
-    if relative_path.anchor or '..' in relative_path.parts:
-        print("Skipping unsafe path: %r" % (str(relative_path),))
+    file_name = get_file_name(file_info)
+    relative_path = os.path.join(basedir, file_name)
+    if is_unsafe_path(relative_path):
+        print("Skipping unsafe path: %r" % (relative_path,))
         return
 
     file_length = file_info['length']
@@ -311,8 +318,6 @@ def guess_file(file_info, file_idx, files, pieces, piece_length, torrent_files, 
         print("Processing file: " + fmt.format(str(file_name), 'BLUE', 'BOLD'))
         file_infos = []
 
-        add_incomplete_file_with_different_size(destination_path, files[file_length])
-
         if args.autoskip and len(files[file_length]) == 1 and files[file_length][0] in existing_paths:
             print("Only one file found. Thus, skipping...")
             return
@@ -322,8 +327,6 @@ def guess_file(file_info, file_idx, files, pieces, piece_length, torrent_files, 
         file_start = sum(f['length'] for f in torrent_files[:file_idx])
         file_end = file_start + file_length
         total_length = sum(f['length'] for f in torrent_files)
-
-        num_of_candidates = sum(len(candidates) for candidates in files.values())
 
         def search_order(file):
             if file in existing_paths:
@@ -363,7 +366,7 @@ def guess_file(file_info, file_idx, files, pieces, piece_length, torrent_files, 
                     elif (start, end) == (piece_start, piece_end):
                         hash_result = check_file_chunk(hash, offset, length, file)
                     else:
-                        piece = spanning_piece(hash, piece_start, piece_end - piece_start, num_of_candidates)
+                        piece = spanning_piece(hash, piece_start, piece_end - piece_start)
                         hash_result = piece is not None and \
                             piece[start - piece_start:end - piece_start] == read_chunk(file, offset, length)
 
@@ -428,7 +431,7 @@ def add_incomplete_file_with_different_size(filepath, list):
     if os.path.exists(filepath):
         for filename in os.listdir(os.path.dirname(filepath)):
             curr_filepath = os.path.join(os.path.dirname(filepath), filename)
-            if curr_filepath.startswith(filepath):
+            if curr_filepath.startswith(filepath) and os.path.isfile(curr_filepath):
                 if curr_filepath not in list:
                     list.append(curr_filepath)
 
@@ -461,9 +464,15 @@ def run():
 
     torrent_files = info.get('files', [info])
 
-    # Files sharing a piece reuse one search. A new num_of_candidates means there are more files to try, so search again.
+    basedir = info['name'] if 'files' in info else ''
+    for f in torrent_files:
+        relative_path = os.path.join(basedir, get_file_name(f))
+        if f['length'] in files and not is_unsafe_path(relative_path):
+            add_incomplete_file_with_different_size(os.path.join(save_path, relative_path), files[f['length']])
+
+    # Files sharing a piece reuse one search
     @functools.lru_cache(maxsize=2)
-    def spanning_piece(hash, offset, length, num_of_candidates):
+    def spanning_piece(hash, offset, length):
         return find_spanning_piece(
             hash, offset, length, files, torrent_files, info['pieces'], info['piece length'])
 

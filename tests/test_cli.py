@@ -327,3 +327,40 @@ def test_existing_data_that_cannot_be_checked(tmp_path, existing_end, options, a
     assert (out / "small" / "a.bin").read_bytes() == contents[a][:2048] + (
         existing_end if is_kept else contents[a][2048:]
     )
+
+
+@pytest.mark.parametrize("make", [lambda p: os.symlink("missing", str(p)), lambda p: p.mkdir()], ids=["link", "folder"])
+def test_a_broken_link_or_folder_named_like_the_output_is_ignored(tmp_path, make):
+    paths, contents = _small_files(tmp_path, 2, 2048)
+    fixtures.write_tree(tmp_path / "src", contents, {paths[0]: [(1024, 10)]})
+    fixtures.write_tree(tmp_path / "out" / "small", contents, {paths[0]: [(0, 10)]})
+    make(tmp_path / "out" / "small" / "0.txt.bak")
+    result = _recover(tmp_path)
+    assert result.returncode == 0, result.stderr
+    _assert_recovered(tmp_path, contents)
+
+
+def test_a_too_short_output_helps_recover_the_file_before_it(tmp_path):
+    a, b = ("a.bin",), ("b.bin",)
+    torrent, _stream, contents = fixtures.make_torrent("small", [(a, 500), (b, 1548)], 1024)
+    (tmp_path / "test.torrent").write_bytes(torrent)
+    fixtures.write_tree(tmp_path / "src", contents, {b: [(0, 524)]})
+    fixtures.write_tree(tmp_path / "out" / "small", {b: contents[b][:524]})
+    _recover(tmp_path)
+    _assert_recovered(tmp_path, contents)
+
+
+def test_typing_the_number_of_a_shorter_file_leaves_nothing_of_the_old_one(tmp_path):
+    a = ("a.bin",)
+    torrent, _stream, contents = fixtures.make_torrent("small", [(a, 2048)], 1024)
+    (tmp_path / "test.torrent").write_bytes(torrent)
+    out = tmp_path / "out" / "small"
+    fixtures.write_tree(tmp_path / "src", contents)
+    fixtures.write_tree(out, {a: b"\1" * 2048, ("a.bin.bak",): contents[a][:1500]})
+    options = [str(tmp_path / "test.torrent"), str(tmp_path / "src"), "-o", str(tmp_path / "out")]
+    fixtures.write_tree(tmp_path / "src", contents, {a: [(0, 1)]})
+    listing = run(*options, answers="S\n").stdout
+    number = re.search(r"^ (\d+) .*a\.bin\.bak ", listing, re.MULTILINE).group(1)
+    result = run(*options, answers=number + "\n")
+    assert result.returncode == 0, result.stderr
+    assert (out / "a.bin").read_bytes() == contents[a][:1500]
