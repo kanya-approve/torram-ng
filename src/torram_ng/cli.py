@@ -116,6 +116,8 @@ def get_possible_files(rootdir, sizes):
     for path, dirs, files in os.walk(rootdir):
         for filename in files:
             filepath = os.path.join(path, filename)
+            if os.path.islink(filepath):
+                continue
             filesize = os.lstat(filepath).st_size
             if args.verbose >= 2:
               print("File registered: %s (%d bytes)" % (filepath, filesize))

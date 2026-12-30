@@ -239,3 +239,12 @@ def test_small_files_are_created_in_the_current_directory_by_default(tmp_path, m
     result = run(str(tmp_path / "test.torrent"), str(tmp_path / "src"), "-ss")
     assert result.returncode == 0, result.stderr
     _assert_recovered(tmp_path, contents)
+
+
+def test_a_broken_symlink_does_not_stop_recovery(tmp_path):
+    _paths, contents = _small_files(tmp_path, 2)
+    fixtures.write_tree(tmp_path / "src", contents)
+    os.symlink("x" * 10, str(tmp_path / "src" / "broken"))
+    result = _recover(tmp_path)
+    assert result.returncode == 0, result.stderr
+    _assert_recovered(tmp_path, contents)
